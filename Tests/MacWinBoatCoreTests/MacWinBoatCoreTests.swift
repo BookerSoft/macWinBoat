@@ -20,11 +20,11 @@ import Testing
     @Test func attachesISOsAndTPMWhenGiven() {
         var config = base
         config.installISO = "/iso/win.iso"
-        config.virtioDriversISO = "/iso/virtio.iso"
+        config.answerISO = "/iso/answer.iso"
         config.tpmSocket = "/vm/tpm.sock"
         let joined = config.arguments.joined(separator: " ")
         #expect(joined.contains("file=/iso/win.iso"))
-        #expect(joined.contains("file=/iso/virtio.iso"))
+        #expect(joined.contains("file=/iso/answer.iso"))
         #expect(joined.contains("tpm-tis-device"))
     }
 
@@ -64,5 +64,32 @@ import Testing
         #expect(Settings.load(from: url) == Settings())
         try Settings(vmDirectory: "/Volumes/Data1/macWinBoat").save(to: url)
         #expect(Settings.load(from: url).vmDirectory == "/Volumes/Data1/macWinBoat")
+    }
+}
+
+@Suite struct UnattendTests {
+    let unattend = Unattend(username: "boat", password: "Pa55&<word>")
+
+    @Test func isWellFormedXML() throws {
+        let doc = try XMLDocument(xmlString: unattend.xml)
+        #expect(doc.rootElement()?.name == "unattend")
+    }
+
+    @Test func targetsArmAndEscapesPassword() {
+        #expect(unattend.xml.contains(#"processorArchitecture="arm64""#))
+        #expect(!unattend.xml.contains("amd64"))
+        #expect(unattend.xml.contains("Pa55&amp;&lt;word&gt;"))
+    }
+
+    @Test func enablesRDPAndRemoteApp() {
+        #expect(unattend.xml.contains("fDenyTSConnections /t REG_DWORD /d 0"))
+        #expect(unattend.xml.contains("fDisabledAllowList /t REG_DWORD /d 1"))
+        #expect(unattend.xml.contains(#"if exist %d:\macwinboat.tag pnputil /add-driver %d:\drivers\*.inf"#))
+    }
+
+    @Test func passwordsAreStrong() {
+        let p = randomPassword()
+        #expect(p.count == 24)
+        #expect(p.contains(where: \.isUppercase) && p.contains(where: \.isLowercase) && p.contains(where: \.isNumber))
     }
 }

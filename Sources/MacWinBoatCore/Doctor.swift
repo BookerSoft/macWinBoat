@@ -50,8 +50,7 @@ public struct Doctor {
             name: "Software TPM", status: swtpm == nil ? .warn : .ok,
             detail: swtpm ?? "not found; Windows 11 setup needs a TPM. Run `brew install swtpm`"))
 
-        let freerdp = ["sdl-freerdp3", "sdl3-freerdp", "sdl-freerdp", "xfreerdp3", "xfreerdp"]
-            .lazy.compactMap(which).first
+        let freerdp = freeRDPClient
         checks.append(Check(
             name: "FreeRDP", status: freerdp == nil ? .warn : .ok,
             detail: freerdp ?? "not found; needed to show Windows apps as Mac windows. Run `brew install freerdp`"))
@@ -86,6 +85,11 @@ public struct Doctor {
             if status == .ok { status = .warn }
         }
         return Check(name: "VM storage", status: status, detail: detail)
+    }
+
+    /// The FreeRDP 3 client to use; the SDL one needs no X server.
+    public var freeRDPClient: String? {
+        ["sdl-freerdp3", "sdl3-freerdp", "sdl-freerdp", "xfreerdp3", "xfreerdp"].lazy.compactMap(which).first
     }
 
     func which(_ tool: String) -> String? {

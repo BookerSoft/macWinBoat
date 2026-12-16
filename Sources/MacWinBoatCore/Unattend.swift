@@ -1,0 +1,209 @@
+import Foundation
+
+/// Generates `autounattend.xml` for a hands-off Windows 11 on Arm install.
+///
+/// What it does:
+/// - Wipes disk 0 and installs Windows 11 Pro (Pro is needed to host RDP).
+/// - Skips the TPM / Secure Boot / RAM checks in setup (QEMU's stock UEFI has
+///   no Secure Boot) and stops automatic BitLocker device encryption.
+/// - Creates one local administrator, skips every OOBE screen and logs in once.
+/// - At that first logon: installs the virtio drivers found on the answer ISO,
+///   turns on RDP and RemoteApp for any program, then shuts down. The shutdown
+///   is how the host knows the install finished.
+public struct Unattend: Sendable {
+    public var username: String
+    public var password: String
+    public var computerName: String
+    public var locale: String
+    public var timeZone: String
+    /// Generic Windows 11 Pro install key published by Microsoft. It selects
+    /// the edition only; it does not activate Windows.
+    public var productKey: String
+
+    public init(
+        username: String,
+        password: String,
+        computerName: String = "MACWINBOAT",
+        locale: String = "en-US",
+        timeZone: String = "UTC",
+        productKey: String = "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
+    ) {
+        self.username = username
+        self.password = password
+        self.computerName = computerName
+        self.locale = locale
+        self.timeZone = timeZone
+        self.productKey = productKey
+    }
+
+    /// Folder on the answer ISO that holds driver `.inf` files.
+    public static let driverFolder = "drivers"
+    /// Marker file used to find the answer ISO's drive letter from inside Windows.
+    public static let markerFile = "macwinboat.tag"
+
+    /// Commands run once, at the first logon, in order.
+    var firstLogonCommands: [String] {
+        let tsKey = #"HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server"#
+        let allowList = #"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Terminal Server\TSAppAllowList"#
+        return [
+            // Find the answer ISO by its marker file and install every driver on it.
+            #"cmd /c for %d in (D E F G H I J K) do if exist %d:\\#(Self.markerFile) pnputil /add-driver %d:\\#(Self.driverFolder)\*.inf /subdirs /install"#,
+            #"reg add "\#(tsKey)" /v fDenyTSConnections /t REG_DWORD /d 0 /f"#,
+            #"netsh advfirewall firewall set rule group="remote desktop" new enable=Yes"#,
+            // Allow any program to run as a RemoteApp, not just an allow-list.
+            #"reg add "\#(allowList)" /v fDisabledAllowList /t REG_DWORD /d 1 /f"#,
+            #"reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" /v fAllowUnlistedRemotePrograms /t REG_DWORD /d 1 /f"#,
+            "net accounts /maxpwage:unlimited",
+            #"powercfg /change standby-timeout-ac 0"#,
+            #"powercfg /hibernate off"#,
+            // Signals the host that setup is done.
+            #"shutdown /s /t 15 /c "macWinBoat setup finished""#,
+        ]
+    }
+
+    var windowsPECommands: [String] {
+        let lab = #"HKLM\SYSTEM\Setup\LabConfig"#
+        return ["BypassTPMCheck", "BypassSecureBootCheck", "BypassRAMCheck", "BypassCPUCheck"].map {
+            #"reg add \#(lab) /v \#($0) /t REG_DWORD /d 1 /f"#
+        }
+    }
+
+    var specializeCommands: [String] {
+        [
+            #"reg add HKLM\SYSTEM\CurrentControlSet\Control\BitLocker /v PreventDeviceEncryption /t REG_DWORD /d 1 /f"#,
+            #"reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE /v BypassNRO /t REG_DWORD /d 1 /f"#,
+        ]
+    }
+
+    public var xml: String {
+        let arch = #"processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#
+
+        func commands(_ list: [String], tag: String, element: String, extra: (Int) -> String = { _ in "" }) -> String {
+            list.enumerated().map { i, cmd in
+                """
+                        <\(element) wcm:action="add">
+                          <Order>\(i + 1)</Order>
+                          <\(tag)>\(escape(cmd))</\(tag)>\(extra(i))
+                        </\(element)>
+                """
+            }.joined(separator: "\n")
+        }
+
+        let u = escape(username), p = escape(password), loc = escape(locale)
+
+        return """
+        <?xml version="1.0" encoding="utf-8"?>
+        <unattend xmlns="urn:schemas-microsoft-com:unattend">
+          <settings pass="windowsPE">
+            <component name="Microsoft-Windows-International-Core-WinPE" \(arch)>
+              <SetupUILanguage><UILanguage>\(loc)</UILanguage></SetupUILanguage>
+              <InputLocale>\(loc)</InputLocale>
+              <SystemLocale>\(loc)</SystemLocale>
+              <UILanguage>\(loc)</UILanguage>
+              <UserLocale>\(loc)</UserLocale>
+            </component>
+            <component name="Microsoft-Windows-Setup" \(arch)>
+              <RunSynchronous>
+        \(commands(windowsPECommands, tag: "Path", element: "RunSynchronousCommand"))
+              </RunSynchronous>
+              <DiskConfiguration>
+                <Disk wcm:action="add">
+                  <DiskID>0</DiskID>
+                  <WillWipeDisk>true</WillWipeDisk>
+                  <CreatePartitions>
+                    <CreatePartition wcm:action="add"><Order>1</Order><Type>EFI</Type><Size>300</Size></CreatePartition>
+                    <CreatePartition wcm:action="add"><Order>2</Order><Type>MSR</Type><Size>16</Size></CreatePartition>
+                    <CreatePartition wcm:action="add"><Order>3</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition>
+                  </CreatePartitions>
+                  <ModifyPartitions>
+                    <ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Format>FAT32</Format><Label>System</Label></ModifyPartition>
+                    <ModifyPartition wcm:action="add"><Order>2</Order><PartitionID>2</PartitionID></ModifyPartition>
+                    <ModifyPartition wcm:action="add"><Order>3</Order><PartitionID>3</PartitionID><Format>NTFS</Format><Label>Windows</Label><Letter>C</Letter></ModifyPartition>
+                  </ModifyPartitions>
+                </Disk>
+              </DiskConfiguration>
+              <ImageInstall>
+                <OSImage>
+                  <InstallFrom>
+                    <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>Windows 11 Pro</Value></MetaData>
+                  </InstallFrom>
+                  <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
+                </OSImage>
+              </ImageInstall>
+              <UserData>
+                <AcceptEula>true</AcceptEula>
+                <ProductKey><Key>\(escape(productKey))</Key><WillShowUI>OnError</WillShowUI></ProductKey>
+              </UserData>
+            </component>
+          </settings>
+          <settings pass="specialize">
+            <component name="Microsoft-Windows-Shell-Setup" \(arch)>
+              <ComputerName>\(escape(computerName))</ComputerName>
+              <TimeZone>\(escape(timeZone))</TimeZone>
+            </component>
+            <component name="Microsoft-Windows-Deployment" \(arch)>
+              <RunSynchronous>
+        \(commands(specializeCommands, tag: "Path", element: "RunSynchronousCommand"))
+              </RunSynchronous>
+            </component>
+          </settings>
+          <settings pass="oobeSystem">
+            <component name="Microsoft-Windows-International-Core" \(arch)>
+              <InputLocale>\(loc)</InputLocale>
+              <SystemLocale>\(loc)</SystemLocale>
+              <UILanguage>\(loc)</UILanguage>
+              <UserLocale>\(loc)</UserLocale>
+            </component>
+            <component name="Microsoft-Windows-Shell-Setup" \(arch)>
+              <OOBE>
+                <HideEULAPage>true</HideEULAPage>
+                <HideLocalAccountScreen>true</HideLocalAccountScreen>
+                <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+                <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+                <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+                <ProtectYourPC>3</ProtectYourPC>
+              </OOBE>
+              <UserAccounts>
+                <LocalAccounts>
+                  <LocalAccount wcm:action="add">
+                    <Name>\(u)</Name>
+                    <Group>Administrators</Group>
+                    <Password><Value>\(p)</Value><PlainText>true</PlainText></Password>
+                  </LocalAccount>
+                </LocalAccounts>
+              </UserAccounts>
+              <AutoLogon>
+                <Enabled>true</Enabled>
+                <LogonCount>1</LogonCount>
+                <Username>\(u)</Username>
+                <Password><Value>\(p)</Value><PlainText>true</PlainText></Password>
+              </AutoLogon>
+              <FirstLogonCommands>
+        \(commands(firstLogonCommands, tag: "CommandLine", element: "SynchronousCommand", extra: { _ in "\n          <RequiresUserInput>false</RequiresUserInput>" }))
+              </FirstLogonCommands>
+            </component>
+          </settings>
+        </unattend>
+
+        """
+    }
+}
+
+func escape(_ s: String) -> String {
+    s.replacingOccurrences(of: "&", with: "&amp;")
+        .replacingOccurrences(of: "<", with: "&lt;")
+        .replacingOccurrences(of: ">", with: "&gt;")
+        .replacingOccurrences(of: "\"", with: "&quot;")
+}
+
+/// A random password made of letters and digits, safe in XML and cmd.exe.
+public func randomPassword(length: Int = 24) -> String {
+    let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789")
+    var rng = SystemRandomNumberGenerator()
+    // Always include each class so Windows complexity rules are met.
+    var out = [chars[Int.random(in: 0..<24, using: &rng)],
+               chars[Int.random(in: 24..<49, using: &rng)],
+               chars[Int.random(in: 49..<chars.count, using: &rng)]]
+    while out.count < length { out.append(chars.randomElement(using: &rng)!) }
+    return String(out.shuffled(using: &rng))
+}

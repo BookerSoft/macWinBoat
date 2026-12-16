@@ -7,7 +7,18 @@ usage: macwinboat <command> [options]
 commands:
   doctor                      Check this Mac for everything macWinBoat needs
   set-vm-dir PATH             Store the VM's disk and state in PATH (e.g. an external volume)
-  qemu-args [--iso PATH] [--virtio PATH] [--tpm SOCKET] [--cpus N] [--memory MiB] [--display]
+  create --drivers PATH [--user NAME]
+                              Create the VM disk and answer ISO. PATH is a mounted virtio-win ISO
+  install --iso PATH [--display]
+                              Boot the Windows installer; setup runs unattended and powers off when done
+  start [--display]           Start the installed VM in the background
+  stop [--force]              Shut Windows down (or kill QEMU with --force)
+  status                      Show whether the VM is running
+  screenshot PATH             Save the VM's screen as a PNG
+  sendkey KEY                 Press one key in the VM (QEMU key name, e.g. ret)
+  open 'C:\\path\\app.exe' [--name NAME]
+                              Open one Windows app as a Mac window (FreeRDP RemoteApp)
+  qemu-args [--iso PATH] [--answer PATH] [--tpm SOCKET] [--cpus N] [--memory MiB] [--display]
                               Print the QEMU command for the Windows VM
   rdp-file --user NAME --program 'C:\\path\\app.exe' [--name NAME] [--args ARGS]
                               Print a RemoteApp .rdp file for one Windows app
@@ -33,6 +44,16 @@ func parseOptions(_ args: ArraySlice<String>, flags: Set<String> = []) -> [Strin
     }
     return options
 }
+
+func defaultAppName(_ program: String) -> String {
+    program.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last
+        .map { String($0).replacingOccurrences(of: ".exe", with: "", options: .caseInsensitive) } ?? program
+}
+
+let firmwareCode = Paths.firmwareCode(forQEMUAt: "/opt/homebrew/bin/qemu-system-aarch64")
+    ?? "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
+let firmwareVarsTemplate = URL(fileURLWithPath: firmwareCode)
+    .deletingLastPathComponent().appendingPathComponent("edk2-arm-vars.fd").path
 
 let argv = CommandLine.arguments.dropFirst()
 guard let command = argv.first else { print(usage); exit(0) }
@@ -62,14 +83,12 @@ case "set-vm-dir":
 case "qemu-args":
     let o = parseOptions(rest, flags: ["display"])
     let dir = Paths.vmDirectory
-    let firmware = Paths.firmwareCode(forQEMUAt: "/opt/homebrew/bin/qemu-system-aarch64")
-        ?? "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
     let config = QEMUConfig(
-        firmwareCode: firmware,
+        firmwareCode: firmwareCode,
         firmwareVars: dir.appendingPathComponent("efi-vars.fd").path,
         diskImage: dir.appendingPathComponent("windows.qcow2").path,
         installISO: o["iso"],
-        virtioDriversISO: o["virtio"],
+        answerISO: o["answer"],
         tpmSocket: o["tpm"],
         cpus: o["cpus"].flatMap(Int.init) ?? 4,
         memoryMiB: o["memory"].flatMap(Int.init) ?? 8192,
@@ -82,14 +101,77 @@ case "rdp-file", "freerdp-args":
     guard let user = o["user"], let program = o["program"] else {
         fail("--user and --program are required\n\n\(usage)")
     }
-    let defaultName = program.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last
-        .map { String($0).replacingOccurrences(of: ".exe", with: "", options: .caseInsensitive) } ?? program
-    let rdp = RDPFile(username: user, program: program, name: o["name"] ?? defaultName, arguments: o["args"])
+    let rdp = RDPFile(username: user, program: program, name: o["name"] ?? defaultAppName(program), arguments: o["args"])
     if command == "rdp-file" {
         print(rdp.contents, terminator: "")
     } else {
         print(rdp.freeRDPArguments.joined(separator: " "))
     }
+
+case "create":
+    let o = parseOptions(rest)
+    guard let drivers = o["drivers"] else { fail("--drivers is required (a mounted virtio-win ISO)") }
+    do {
+        try VM().create(username: o["user"] ?? "boat",
+                        driversSource: URL(fileURLWithPath: drivers),
+                        firmwareVarsTemplate: firmwareVarsTemplate)
+        print("Created VM in \(Paths.vmDirectory.path)")
+    } catch { fail("\(error)") }
+
+case "install", "start":
+    let o = parseOptions(rest, flags: ["display"])
+    let iso = o["iso"]
+    if command == "install", iso == nil { fail("--iso is required") }
+    let vm = VM()
+    do {
+        try vm.start(installISO: iso, firmwareCode: firmwareCode, headless: o["display"] == nil)
+        print("VM started (pid file \(vm.qemuPidFile.path))")
+        if command == "install" {
+            // The Windows ISO waits for "Press any key to boot from CD or DVD".
+            let qmp = try vm.qmp()
+            for _ in 0..<20 {
+                try? qmp.sendKey("ret")
+                Thread.sleep(forTimeInterval: 1)
+            }
+            print("Installer started. Setup is unattended and powers the VM off when it finishes.")
+        }
+    } catch { fail("\(error)") }
+
+case "stop":
+    let o = parseOptions(rest, flags: ["force"])
+    do { try VM().stop(force: o["force"] != nil); print("Stop requested") } catch { fail("\(error)") }
+
+case "status":
+    print(VM().isRunning ? "running" : "stopped")
+
+case "screenshot":
+    guard let path = rest.first else { fail("usage: macwinboat screenshot PATH") }
+    let abs = URL(fileURLWithPath: path).standardizedFileURL.path
+    do { try VM().qmp().screenshot(to: abs); print(abs) } catch { fail("\(error)") }
+
+case "sendkey":
+    guard let key = rest.first else { fail("usage: macwinboat sendkey KEY") }
+    do { try VM().qmp().sendKey(key) } catch { fail("\(error)") }
+
+case "open":
+    guard let program = rest.first else { fail("usage: macwinboat open 'C:\\path\\app.exe' [--name NAME]") }
+    let o = parseOptions(rest.dropFirst())
+    do {
+        let creds = try VM().loadCredentials()
+        let rdp = RDPFile(username: creds.username, program: program,
+                          name: o["name"] ?? defaultAppName(program))
+        guard let client = Doctor().freeRDPClient else { fail("FreeRDP not found; run `brew install freerdp`") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: client)
+        p.arguments = rdp.freeRDPArguments + ["/from-stdin:force"]
+        let stdin = Pipe()
+        p.standardInput = stdin
+        try p.run()
+        stdin.fileHandleForWriting.write(Data((creds.password + "\n").utf8))
+        try stdin.fileHandleForWriting.close()
+        p.waitUntilExit()
+        exit(p.terminationStatus)
+    } catch { fail("\(error)") }
 
 case "-h", "--help", "help":
     print(usage)

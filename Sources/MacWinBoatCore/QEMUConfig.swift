@@ -9,7 +9,8 @@ public struct QEMUConfig: Sendable, Equatable {
     public var firmwareVars: String
     public var diskImage: String
     public var installISO: String?
-    public var virtioDriversISO: String?
+    /// Small ISO holding autounattend.xml and the virtio drivers (see Unattend.swift).
+    public var answerISO: String?
     /// Unix socket of a running `swtpm`, if a TPM is attached.
     public var tpmSocket: String?
     public var cpus: Int
@@ -19,6 +20,10 @@ public struct QEMUConfig: Sendable, Equatable {
     /// Host port for the guest agent (see docs/ARCHITECTURE.md).
     public var agentHostPort: Int
     public var headless: Bool
+    /// QMP control socket, used to send keys, take screenshots and power off.
+    public var qmpSocket: String?
+    /// When set, QEMU detaches and writes its pid here.
+    public var pidFile: String?
 
     public init(
         qemuBinary: String = "qemu-system-aarch64",
@@ -26,26 +31,30 @@ public struct QEMUConfig: Sendable, Equatable {
         firmwareVars: String,
         diskImage: String,
         installISO: String? = nil,
-        virtioDriversISO: String? = nil,
+        answerISO: String? = nil,
         tpmSocket: String? = nil,
         cpus: Int = 4,
         memoryMiB: Int = 8192,
         rdpHostPort: Int = 13389,
         agentHostPort: Int = 17148,
-        headless: Bool = true
+        headless: Bool = true,
+        qmpSocket: String? = nil,
+        pidFile: String? = nil
     ) {
         self.qemuBinary = qemuBinary
         self.firmwareCode = firmwareCode
         self.firmwareVars = firmwareVars
         self.diskImage = diskImage
         self.installISO = installISO
-        self.virtioDriversISO = virtioDriversISO
+        self.answerISO = answerISO
         self.tpmSocket = tpmSocket
         self.cpus = cpus
         self.memoryMiB = memoryMiB
         self.rdpHostPort = rdpHostPort
         self.agentHostPort = agentHostPort
         self.headless = headless
+        self.qmpSocket = qmpSocket
+        self.pidFile = pidFile
     }
 
     /// The arguments after the QEMU binary.
@@ -70,13 +79,13 @@ public struct QEMUConfig: Sendable, Equatable {
                 + "hostfwd=tcp:127.0.0.1:\(rdpHostPort)-:3389,"
                 + "hostfwd=tcp:127.0.0.1:\(agentHostPort)-:7148",
             // e1000-class NICs have no in-box Arm driver; virtio-net needs the
-            // virtio-win drivers, which the unattended install loads.
+            // virtio-win driver, which the unattended install adds at first logon.
             "-device", "virtio-net-pci,netdev=net0",
             "-device", "ramfb",
         ]
 
         var usbStorageIndex = 0
-        for iso in [installISO, virtioDriversISO].compactMap({ $0 }) {
+        for iso in [installISO, answerISO].compactMap({ $0 }) {
             let id = "cd\(usbStorageIndex)"
             args += [
                 "-drive", "if=none,id=\(id),media=cdrom,readonly=on,file=\(iso)",
@@ -93,8 +102,14 @@ public struct QEMUConfig: Sendable, Equatable {
             ]
         }
 
+        if let qmpSocket {
+            args += ["-qmp", "unix:\(qmpSocket),server=on,wait=off"]
+        }
         if headless {
             args += ["-display", "none", "-monitor", "none", "-serial", "none"]
+        }
+        if let pidFile {
+            args += ["-pidfile", pidFile, "-daemonize"]
         }
         return args
     }

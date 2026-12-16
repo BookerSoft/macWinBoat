@@ -87,6 +87,15 @@ import Testing
         #expect(unattend.xml.contains(#"if exist %d:\macwinboat.tag pnputil /add-driver %d:\drivers\*.inf"#))
     }
 
+    @Test func ltscEvalUsesIndexAndNoKey() throws {
+        let ltsc = Unattend(username: "boat", password: "x", edition: .ltscEval)
+        #expect(ltsc.xml.contains("<Key>/IMAGE/INDEX</Key><Value>1</Value>"))
+        #expect(!ltsc.xml.contains("<ProductKey>"))
+        _ = try XMLDocument(xmlString: ltsc.xml)
+        #expect(unattend.xml.contains("<Value>Windows 11 Pro</Value>"))
+        #expect(unattend.xml.contains("<ProductKey>"))
+    }
+
     @Test func passwordsAreStrong() {
         let p = randomPassword()
         #expect(p.count == 24)

@@ -3,7 +3,7 @@ import Foundation
 /// Generates `autounattend.xml` for a hands-off Windows 11 on Arm install.
 ///
 /// What it does:
-/// - Wipes disk 0 and installs Windows 11 Pro (Pro is needed to host RDP).
+/// - Wipes disk 0 and installs Windows 11 Pro or IoT Enterprise LTSC (Home can't host RDP).
 /// - Skips the TPM / Secure Boot / RAM checks in setup (QEMU's stock UEFI has
 ///   no Secure Boot) and stops automatic BitLocker device encryption.
 /// - Creates one local administrator, skips every OOBE screen and logs in once.
@@ -11,14 +11,35 @@ import Foundation
 ///   turns on RDP and RemoteApp for any program, then shuts down. The shutdown
 ///   is how the host knows the install finished.
 public struct Unattend: Sendable {
+    /// Which Windows edition to install from the ISO.
+    public enum Edition: String, Sendable, CaseIterable {
+        /// Windows 11 Pro from Microsoft's multi-edition consumer ISO.
+        case pro
+        /// Windows 11 IoT Enterprise LTSC 2024 evaluation (single-image ISO, no key).
+        case ltscEval = "ltsc-eval"
+
+        var imageSelector: (key: String, value: String) {
+            switch self {
+            case .pro: ("/IMAGE/NAME", "Windows 11 Pro")
+            case .ltscEval: ("/IMAGE/INDEX", "1")
+            }
+        }
+
+        /// Microsoft's generic install key that picks the edition; it does not activate.
+        var productKey: String? {
+            switch self {
+            case .pro: "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
+            case .ltscEval: nil
+            }
+        }
+    }
+
     public var username: String
     public var password: String
     public var computerName: String
     public var locale: String
     public var timeZone: String
-    /// Generic Windows 11 Pro install key published by Microsoft. It selects
-    /// the edition only; it does not activate Windows.
-    public var productKey: String
+    public var edition: Edition
 
     public init(
         username: String,
@@ -26,14 +47,14 @@ public struct Unattend: Sendable {
         computerName: String = "MACWINBOAT",
         locale: String = "en-US",
         timeZone: String = "UTC",
-        productKey: String = "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
+        edition: Edition = .pro
     ) {
         self.username = username
         self.password = password
         self.computerName = computerName
         self.locale = locale
         self.timeZone = timeZone
-        self.productKey = productKey
+        self.edition = edition
     }
 
     /// Folder on the answer ISO that holds driver `.inf` files.
@@ -90,6 +111,9 @@ public struct Unattend: Sendable {
         }
 
         let u = escape(username), p = escape(password), loc = escape(locale)
+        let productKeyXML = edition.productKey.map {
+            "<ProductKey><Key>\(escape($0))</Key><WillShowUI>OnError</WillShowUI></ProductKey>"
+        } ?? "<!-- evaluation media: no product key -->"
 
         return """
         <?xml version="1.0" encoding="utf-8"?>
@@ -125,14 +149,14 @@ public struct Unattend: Sendable {
               <ImageInstall>
                 <OSImage>
                   <InstallFrom>
-                    <MetaData wcm:action="add"><Key>/IMAGE/NAME</Key><Value>Windows 11 Pro</Value></MetaData>
+                    <MetaData wcm:action="add"><Key>\(edition.imageSelector.key)</Key><Value>\(escape(edition.imageSelector.value))</Value></MetaData>
                   </InstallFrom>
                   <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
                 </OSImage>
               </ImageInstall>
               <UserData>
                 <AcceptEula>true</AcceptEula>
-                <ProductKey><Key>\(escape(productKey))</Key><WillShowUI>OnError</WillShowUI></ProductKey>
+                \(productKeyXML)
               </UserData>
             </component>
           </settings>

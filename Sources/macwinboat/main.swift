@@ -7,8 +7,10 @@ usage: macwinboat <command> [options]
 commands:
   doctor                      Check this Mac for everything macWinBoat needs
   set-vm-dir PATH             Store the VM's disk and state in PATH (e.g. an external volume)
-  create --drivers PATH [--user NAME]
+  create --drivers PATH [--user NAME] [--edition pro|ltsc-eval]
                               Create the VM disk and answer ISO. PATH is a mounted virtio-win ISO
+  answer-iso --drivers PATH [--edition pro|ltsc-eval]
+                              Rebuild the answer ISO for an existing VM (e.g. to change edition)
   install --iso PATH [--display]
                               Boot the Windows installer; setup runs unattended and powers off when done
   start [--display]           Start the installed VM in the background
@@ -108,11 +110,23 @@ case "rdp-file", "freerdp-args":
         print(rdp.freeRDPArguments.joined(separator: " "))
     }
 
-case "create":
+case "create", "answer-iso":
     let o = parseOptions(rest)
     guard let drivers = o["drivers"] else { fail("--drivers is required (a mounted virtio-win ISO)") }
+    guard let edition = Unattend.Edition(rawValue: o["edition"] ?? "pro") else {
+        fail("--edition must be one of: \(Unattend.Edition.allCases.map(\.rawValue).joined(separator: ", "))")
+    }
+    if command == "answer-iso" {
+        do {
+            let vm = VM()
+            try vm.writeAnswerISO(credentials: vm.loadCredentials(), edition: edition,
+                                  driversSource: URL(fileURLWithPath: drivers))
+            print("Wrote \(vm.answerISO.path) for edition \(edition.rawValue)")
+        } catch { fail("\(error)") }
+        exit(0)
+    }
     do {
-        try VM().create(username: o["user"] ?? "boat",
+        try VM().create(username: o["user"] ?? "boat", edition: edition,
                         driversSource: URL(fileURLWithPath: drivers),
                         firmwareVarsTemplate: firmwareVarsTemplate)
         print("Created VM in \(Paths.vmDirectory.path)")

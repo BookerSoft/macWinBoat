@@ -49,7 +49,8 @@ public struct VM {
     /// Creates the disk, firmware variables, credentials and answer ISO.
     /// `driversSource` is a mounted virtio-win ISO; its Arm64 Windows 11 drivers
     /// are copied onto the answer ISO.
-    public func create(username: String, driversSource: URL, firmwareVarsTemplate: String) throws {
+    public func create(username: String, edition: Unattend.Edition, driversSource: URL,
+                       firmwareVarsTemplate: String) throws {
         let fm = FileManager.default
         guard !exists else { throw VMError.failed("a VM already exists at \(directory.path)") }
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -67,13 +68,18 @@ public struct VM {
 
         try run(qemuImg, ["create", "-q", "-f", "qcow2", diskImage.path, "\(diskSizeGB)G"])
 
-        // Answer ISO: autounattend.xml, a marker file, and Arm64 drivers.
+        try writeAnswerISO(credentials: creds, edition: edition, driversSource: driversSource)
+    }
+
+    /// Answer ISO: autounattend.xml, a marker file, and Arm64 drivers.
+    public func writeAnswerISO(credentials creds: Credentials, edition: Unattend.Edition, driversSource: URL) throws {
+        let fm = FileManager.default
         let staging = fm.temporaryDirectory.appendingPathComponent("macwinboat-answer-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: staging) }
         let drivers = staging.appendingPathComponent(Unattend.driverFolder)
         try fm.createDirectory(at: drivers, withIntermediateDirectories: true)
         let unattend = Unattend(username: creds.username, password: creds.password,
-                                timeZone: TimeZone.current.windowsName ?? "UTC")
+                                timeZone: TimeZone.current.windowsName ?? "UTC", edition: edition)
         try unattend.xml.write(to: staging.appendingPathComponent("autounattend.xml"), atomically: true, encoding: .utf8)
         try "macWinBoat answer disk\r\n".write(to: staging.appendingPathComponent(Unattend.markerFile), atomically: true, encoding: .utf8)
         var copied = 0

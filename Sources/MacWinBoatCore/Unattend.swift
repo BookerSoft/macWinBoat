@@ -75,6 +75,10 @@ public struct Unattend: Sendable {
             #"reg add "\#(allowList)" /v fDisabledAllowList /t REG_DWORD /d 1 /f"#,
             #"reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" /v fAllowUnlistedRemotePrograms /t REG_DWORD /d 1 /f"#,
             "net accounts /maxpwage:unlimited",
+            // AutoLogon is only for this first logon. Left on, every boot logs
+            // in at the console and each RemoteApp connection has to evict it.
+            #"reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v AutoAdminLogon /t REG_SZ /d 0 /f"#,
+            #"reg delete "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v DefaultPassword /f"#,
             #"powercfg /change standby-timeout-ac 0"#,
             #"powercfg /hibernate off"#,
             // Signals the host that setup is done.

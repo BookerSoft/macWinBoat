@@ -66,6 +66,8 @@ public struct QEMUConfig: Sendable, Equatable {
             "-cpu", "host",
             "-smp", String(cpus),
             "-m", String(memoryMiB),
+            // Windows reads the hardware clock as local time.
+            "-rtc", "base=localtime",
             "-drive", "if=pflash,format=raw,readonly=on,file=\(firmwareCode)",
             "-drive", "if=pflash,format=raw,file=\(firmwareVars)",
             "-device", "qemu-xhci,id=xhci",

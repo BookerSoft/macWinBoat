@@ -141,9 +141,11 @@ case "install", "start":
         try vm.start(installISO: iso, firmwareCode: firmwareCode, headless: o["display"] == nil)
         print("VM started (pid file \(vm.qemuPidFile.path))")
         if command == "install" {
-            // The Windows ISO waits for "Press any key to boot from CD or DVD".
+            // The Windows ISO waits a few seconds for "Press any key to boot from
+            // CD or DVD". Keep this window short: later, Setup's focused button
+            // is Cancel, and an Enter there would abort the install.
             let qmp = try vm.qmp()
-            for _ in 0..<20 {
+            for _ in 0..<10 {
                 try? qmp.sendKey("ret")
                 Thread.sleep(forTimeInterval: 1)
             }

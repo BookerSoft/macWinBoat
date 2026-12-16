@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MacWinBoatCore
 
@@ -52,5 +53,16 @@ import Testing
     @Test func freeRDPOpensTheApp() {
         #expect(rdp.freeRDPArguments.contains(#"/app:program:C:\Windows\System32\notepad.exe,name:Notepad"#))
         #expect(!rdp.freeRDPArguments.contains { $0.hasPrefix("/p:") })
+    }
+}
+
+@Suite struct SettingsTests {
+    @Test func roundTripsVMDirectory() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathComponent("config.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        #expect(Settings.load(from: url) == Settings())
+        try Settings(vmDirectory: "/Volumes/Data1/macWinBoat").save(to: url)
+        #expect(Settings.load(from: url).vmDirectory == "/Volumes/Data1/macWinBoat")
     }
 }

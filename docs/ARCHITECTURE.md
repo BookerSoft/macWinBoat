@@ -52,6 +52,9 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
 
 - Apple M1 Pro, 16 GB RAM, macOS 26.7.
 - QEMU 11.0 installed with EDK2 aarch64 firmware. XQuartz installed.
-- FreeRDP and swtpm not installed yet (`brew install freerdp swtpm`).
-- Only about 22 GB of free disk. A Windows 11 VM needs about 64 GB, so space
-  has to be freed or an external disk used before milestone 2.
+- FreeRDP 3.34 (`sdl-freerdp` and `xfreerdp`, both accept `/app`) and swtpm
+  installed with Homebrew.
+- The VM lives on `/Volumes/Data1/macWinBoat` (APFS, about 219 GB free), set
+  with `macwinboat set-vm-dir`. It is a removable SD-card volume, so it must
+  stay mounted while the VM runs, and disk speed may be lower than the
+  internal SSD.

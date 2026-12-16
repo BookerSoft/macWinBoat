@@ -1,10 +1,41 @@
 import Foundation
 
-public enum Paths {
+/// Saved user settings, stored as JSON in ~/Library/Application Support/macWinBoat/config.json.
+public struct Settings: Codable, Sendable, Equatable {
     /// Where the VM's disk, firmware variables and TPM state live.
-    public static var vmDirectory: URL {
+    public var vmDirectory: String?
+
+    public init(vmDirectory: String? = nil) { self.vmDirectory = vmDirectory }
+
+    public static func load(from url: URL = Paths.configFile) -> Settings {
+        guard let data = try? Data(contentsOf: url) else { return Settings() }
+        return (try? JSONDecoder().decode(Settings.self, from: data)) ?? Settings()
+    }
+
+    public func save(to url: URL = Paths.configFile) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(self).write(to: url, options: .atomic)
+    }
+}
+
+public enum Paths {
+    public static var appSupport: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/macWinBoat/vm", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/macWinBoat", isDirectory: true)
+    }
+
+    public static var configFile: URL { appSupport.appendingPathComponent("config.json") }
+
+    public static var defaultVMDirectory: URL { appSupport.appendingPathComponent("vm", isDirectory: true) }
+
+    /// The VM directory from settings, or the default under Application Support.
+    public static var vmDirectory: URL {
+        if let custom = Settings.load().vmDirectory {
+            return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return defaultVMDirectory
     }
 
     /// Finds `edk2-aarch64-code.fd` in QEMU's share directory, given the binary's path.

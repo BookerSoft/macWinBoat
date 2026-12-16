@@ -71,11 +71,21 @@ public struct Doctor {
         while !FileManager.default.fileExists(atPath: url.path), url.path != "/" {
             url.deleteLastPathComponent()
         }
-        let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage ?? 0
+        let values = try? url.resourceValues(forKeys: [
+            .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
+            .volumeIsRemovableKey, .volumeIsEjectableKey,
+        ])
+        // The "important usage" figure is only reported for the boot volume.
+        let free = values?.volumeAvailableCapacityForImportantUsage
+            ?? values?.volumeAvailableCapacity.map(Int64.init) ?? 0
         let gb = Double(free) / 1_073_741_824
-        let detail = String(format: "%.0f GB free at %@ (64 GB recommended)", gb, url.path)
-        return Check(name: "Disk space", status: free >= Self.recommendedFreeBytes ? .ok : .warn, detail: detail)
+        var detail = String(format: "%.0f GB free at %@ (64 GB recommended)", gb, vmDirectory.path)
+        var status: Status = free >= Self.recommendedFreeBytes ? .ok : .warn
+        if values?.volumeIsRemovable == true || values?.volumeIsEjectable == true {
+            detail += ". This is a removable volume: keep it mounted while the VM runs"
+            if status == .ok { status = .warn }
+        }
+        return Check(name: "VM storage", status: status, detail: detail)
     }
 
     func which(_ tool: String) -> String? {

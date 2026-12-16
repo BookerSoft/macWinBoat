@@ -6,6 +6,7 @@ usage: macwinboat <command> [options]
 
 commands:
   doctor                      Check this Mac for everything macWinBoat needs
+  set-vm-dir PATH             Store the VM's disk and state in PATH (e.g. an external volume)
   qemu-args [--iso PATH] [--virtio PATH] [--tpm SOCKET] [--cpus N] [--memory MiB] [--display]
                               Print the QEMU command for the Windows VM
   rdp-file --user NAME --program 'C:\\path\\app.exe' [--name NAME] [--args ARGS]
@@ -44,6 +45,19 @@ case "doctor":
         print("[\(check.status.rawValue.padding(toLength: 4, withPad: " ", startingAt: 0))] \(check.name): \(check.detail)")
     }
     exit(checks.contains { $0.status == .fail } ? 1 : 0)
+
+case "set-vm-dir":
+    guard let path = rest.first, rest.count == 1 else { fail("usage: macwinboat set-vm-dir PATH") }
+    let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true).standardizedFileURL
+    do {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        var settings = Settings.load()
+        settings.vmDirectory = url.path
+        try settings.save()
+    } catch {
+        fail("could not use \(url.path): \(error.localizedDescription)")
+    }
+    print("VM directory set to \(url.path)")
 
 case "qemu-args":
     let o = parseOptions(rest, flags: ["display"])

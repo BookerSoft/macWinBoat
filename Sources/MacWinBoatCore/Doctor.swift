@@ -1,0 +1,88 @@
+import Foundation
+
+/// Checks whether this Mac has what macWinBoat needs.
+public struct Doctor {
+    public enum Status: String, Sendable { case ok = "OK", warn = "WARN", fail = "FAIL" }
+
+    public struct Check: Sendable {
+        public var name: String
+        public var status: Status
+        public var detail: String
+    }
+
+    /// Free space a Windows 11 VM realistically needs.
+    public static let recommendedFreeBytes: Int64 = 64 * 1024 * 1024 * 1024
+
+    public var searchPath: [String]
+    public var vmDirectory: URL
+
+    public init(
+        searchPath: [String] = (ProcessInfo.processInfo.environment["PATH"] ?? "")
+            .split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"],
+        vmDirectory: URL = Paths.vmDirectory
+    ) {
+        self.searchPath = searchPath
+        self.vmDirectory = vmDirectory
+    }
+
+    public func run() -> [Check] {
+        var checks: [Check] = []
+
+        #if arch(arm64)
+        checks.append(Check(name: "Apple Silicon", status: .ok, detail: "arm64 host"))
+        #else
+        checks.append(Check(name: "Apple Silicon", status: .fail,
+                            detail: "macWinBoat targets Windows 11 on Arm and needs an Apple Silicon Mac"))
+        #endif
+
+        let qemu = which("qemu-system-aarch64")
+        checks.append(Check(
+            name: "QEMU", status: qemu == nil ? .fail : .ok,
+            detail: qemu ?? "not found; run `brew install qemu`"))
+
+        let firmware = qemu.flatMap(Paths.firmwareCode(forQEMUAt:))
+        checks.append(Check(
+            name: "UEFI firmware", status: firmware == nil ? .fail : .ok,
+            detail: firmware ?? "edk2-aarch64-code.fd not found next to QEMU"))
+
+        let swtpm = which("swtpm")
+        checks.append(Check(
+            name: "Software TPM", status: swtpm == nil ? .warn : .ok,
+            detail: swtpm ?? "not found; Windows 11 setup needs a TPM. Run `brew install swtpm`"))
+
+        let freerdp = ["sdl-freerdp3", "sdl3-freerdp", "sdl-freerdp", "xfreerdp3", "xfreerdp"]
+            .lazy.compactMap(which).first
+        checks.append(Check(
+            name: "FreeRDP", status: freerdp == nil ? .warn : .ok,
+            detail: freerdp ?? "not found; needed to show Windows apps as Mac windows. Run `brew install freerdp`"))
+
+        let xquartz = FileManager.default.fileExists(atPath: "/Applications/Utilities/XQuartz.app")
+        checks.append(Check(
+            name: "XQuartz", status: xquartz ? .ok : .warn,
+            detail: xquartz ? "installed" : "not found; xfreerdp needs it. Run `brew install --cask xquartz`"))
+
+        checks.append(diskCheck())
+        return checks
+    }
+
+    func diskCheck() -> Check {
+        // Measure the nearest existing ancestor of the VM directory.
+        var url = vmDirectory
+        while !FileManager.default.fileExists(atPath: url.path), url.path != "/" {
+            url.deleteLastPathComponent()
+        }
+        let free = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage ?? 0
+        let gb = Double(free) / 1_073_741_824
+        let detail = String(format: "%.0f GB free at %@ (64 GB recommended)", gb, url.path)
+        return Check(name: "Disk space", status: free >= Self.recommendedFreeBytes ? .ok : .warn, detail: detail)
+    }
+
+    func which(_ tool: String) -> String? {
+        for dir in searchPath {
+            let path = (dir as NSString).appendingPathComponent(tool)
+            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        }
+        return nil
+    }
+}

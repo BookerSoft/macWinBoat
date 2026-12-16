@@ -1,0 +1,118 @@
+import Foundation
+
+/// Everything needed to build the QEMU command line for the Windows 11 Arm VM.
+public struct QEMUConfig: Sendable, Equatable {
+    public var qemuBinary: String
+    /// Read-only UEFI code image shipped with QEMU (edk2-aarch64-code.fd).
+    public var firmwareCode: String
+    /// Writable per-VM copy of the UEFI variable store.
+    public var firmwareVars: String
+    public var diskImage: String
+    public var installISO: String?
+    public var virtioDriversISO: String?
+    /// Unix socket of a running `swtpm`, if a TPM is attached.
+    public var tpmSocket: String?
+    public var cpus: Int
+    public var memoryMiB: Int
+    /// Host port that forwards to the guest's RDP port. Bound to 127.0.0.1 only.
+    public var rdpHostPort: Int
+    /// Host port for the guest agent (see docs/ARCHITECTURE.md).
+    public var agentHostPort: Int
+    public var headless: Bool
+
+    public init(
+        qemuBinary: String = "qemu-system-aarch64",
+        firmwareCode: String,
+        firmwareVars: String,
+        diskImage: String,
+        installISO: String? = nil,
+        virtioDriversISO: String? = nil,
+        tpmSocket: String? = nil,
+        cpus: Int = 4,
+        memoryMiB: Int = 8192,
+        rdpHostPort: Int = 13389,
+        agentHostPort: Int = 17148,
+        headless: Bool = true
+    ) {
+        self.qemuBinary = qemuBinary
+        self.firmwareCode = firmwareCode
+        self.firmwareVars = firmwareVars
+        self.diskImage = diskImage
+        self.installISO = installISO
+        self.virtioDriversISO = virtioDriversISO
+        self.tpmSocket = tpmSocket
+        self.cpus = cpus
+        self.memoryMiB = memoryMiB
+        self.rdpHostPort = rdpHostPort
+        self.agentHostPort = agentHostPort
+        self.headless = headless
+    }
+
+    /// The arguments after the QEMU binary.
+    public var arguments: [String] {
+        var args: [String] = [
+            "-name", "macwinboat",
+            "-machine", "virt,highmem=on",
+            "-accel", "hvf",
+            "-cpu", "host",
+            "-smp", String(cpus),
+            "-m", String(memoryMiB),
+            "-drive", "if=pflash,format=raw,readonly=on,file=\(firmwareCode)",
+            "-drive", "if=pflash,format=raw,file=\(firmwareVars)",
+            "-device", "qemu-xhci,id=xhci",
+            "-device", "usb-kbd,bus=xhci.0",
+            "-device", "usb-tablet,bus=xhci.0",
+            // Boot disk. NVMe works with Windows' in-box drivers, so the
+            // installer sees it without loading virtio drivers first.
+            "-drive", "if=none,id=disk0,format=qcow2,file=\(diskImage),discard=unmap",
+            "-device", "nvme,drive=disk0,serial=macwinboat0,bootindex=0",
+            "-netdev", "user,id=net0,"
+                + "hostfwd=tcp:127.0.0.1:\(rdpHostPort)-:3389,"
+                + "hostfwd=tcp:127.0.0.1:\(agentHostPort)-:7148",
+            // e1000-class NICs have no in-box Arm driver; virtio-net needs the
+            // virtio-win drivers, which the unattended install loads.
+            "-device", "virtio-net-pci,netdev=net0",
+            "-device", "ramfb",
+        ]
+
+        var usbStorageIndex = 0
+        for iso in [installISO, virtioDriversISO].compactMap({ $0 }) {
+            let id = "cd\(usbStorageIndex)"
+            args += [
+                "-drive", "if=none,id=\(id),media=cdrom,readonly=on,file=\(iso)",
+                "-device", "usb-storage,drive=\(id),bus=xhci.0,bootindex=\(usbStorageIndex + 1)",
+            ]
+            usbStorageIndex += 1
+        }
+
+        if let tpmSocket {
+            args += [
+                "-chardev", "socket,id=chrtpm,path=\(tpmSocket)",
+                "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
+                "-device", "tpm-tis-device,tpmdev=tpm0",
+            ]
+        }
+
+        if headless {
+            args += ["-display", "none", "-monitor", "none", "-serial", "none"]
+        }
+        return args
+    }
+
+    /// A copy-pasteable shell command.
+    public var shellCommand: String {
+        // One "-flag value" pair per line.
+        var lines = [shellQuote(qemuBinary)]
+        for arg in arguments.map(shellQuote) {
+            if arg.hasPrefix("-") || lines.count == 1 { lines.append(arg) }
+            else { lines[lines.count - 1] += " " + arg }
+        }
+        return lines.joined(separator: " \\\n  ")
+    }
+}
+
+func shellQuote(_ s: String) -> String {
+    let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_./=:,@+%"))
+    if !s.isEmpty, s.unicodeScalars.allSatisfy(safe.contains) { return s }
+    return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+}

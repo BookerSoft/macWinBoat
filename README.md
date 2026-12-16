@@ -13,4 +13,20 @@ macWinBoat aims to be a macOS counterpart to [WinBoat](https://github.com/TibixD
 
 ## Status
 
-Early planning. Nothing is usable yet.
+Milestone 1: a CLI that checks the host and generates the VM and RemoteApp configuration. No VM is created yet.
+
+## How it works
+
+Windows 11 on Arm runs headless in QEMU with Apple's Hypervisor.framework,
+and each Windows app is shown as its own Mac window through RDP RemoteApp.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and milestones.
+
+## Try it
+
+```bash
+swift build
+.build/debug/macwinboat doctor        # check this Mac
+.build/debug/macwinboat qemu-args     # print the VM's QEMU command
+.build/debug/macwinboat rdp-file --user boat --program 'C:\Windows\System32\notepad.exe'
+swift test
+```

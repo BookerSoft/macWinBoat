@@ -1,0 +1,57 @@
+# macWinBoat architecture
+
+## How WinBoat does it (Linux)
+
+WinBoat is an Electron app. It runs Windows in a VM inside a Docker or Podman
+container (the `dockur/windows` image), runs a small "guest server" inside
+Windows to list installed apps and report status, and shows each Windows app
+as its own Linux window using FreeRDP 3 with the RDP RemoteApp protocol
+(MS-RDPERP, called "RAIL" in FreeRDP).
+
+## What changes on macOS
+
+| Concern | Linux / WinBoat | macOS / macWinBoat |
+|---|---|---|
+| Hypervisor | KVM inside a container | QEMU with Apple's Hypervisor.framework (`-accel hvf`) |
+| Guest OS | Windows x64 | Windows 11 on Arm (Apple Silicon can't run x64 Windows natively; Windows' own x64 emulation runs x64 apps) |
+| Install media | Downloaded by the container | Microsoft's official Windows 11 Arm64 ISO |
+| Container | Docker / Podman | None. Docker Desktop on macOS is itself a VM, so nesting adds nothing. macWinBoat drives QEMU directly. |
+| App windows | FreeRDP RemoteApp on X11/Wayland | FreeRDP RemoteApp (xfreerdp through XQuartz first, a native client later) |
+
+Apple's Virtualization.framework does not officially support Windows guests,
+so QEMU + HVF (the same stack UTM uses) is the starting point.
+
+## Components
+
+1. **VM manager** (`MacWinBoatCore.QEMUConfig`). Builds and runs the QEMU
+   command line: `virt` machine, `-cpu host -accel hvf`, EDK2 UEFI firmware,
+   virtio disk and network, a software TPM (`swtpm`) because Windows 11
+   requires one, and RDP forwarded to `127.0.0.1` only.
+2. **Unattended install**. An `autounattend.xml` that enables RDP and
+   RemoteApp (`fDisabledAllowList`), creates a local user, installs the
+   virtio drivers and the guest agent.
+3. **Guest agent** (inside Windows). Small HTTP service on localhost that
+   lists installed apps with their icons, reports health, and can launch
+   things. Equivalent to WinBoat's guest server.
+4. **App launcher** (`MacWinBoatCore.RDPFile` + FreeRDP). Opens one RemoteApp
+   session per app so it shows up as a normal macOS window.
+5. **Mac integration** (later). Menu bar app, generated `.app` shims so
+   Windows apps appear in Launchpad, Spotlight and the Dock, shared folder
+   (`~/` mounted in Windows), clipboard and audio.
+
+## Milestones
+
+1. `macwinboat doctor` checks the host, and `macwinboat qemu-args` prints a
+   working QEMU command. (Done in the first scaffold.)
+2. Boot the Windows 11 Arm ISO headless and finish an unattended install.
+3. Connect with FreeRDP RemoteApp and open Notepad as a Mac window.
+4. Guest agent: list apps, generate Mac launchers.
+5. Menu bar app with VM start/stop and an app list.
+
+## Host notes (Joshua's Mac, 2026-12-16)
+
+- Apple M1 Pro, 16 GB RAM, macOS 26.7.
+- QEMU 11.0 installed with EDK2 aarch64 firmware. XQuartz installed.
+- FreeRDP and swtpm not installed yet (`brew install freerdp swtpm`).
+- Only about 22 GB of free disk. A Windows 11 VM needs about 64 GB, so space
+  has to be freed or an external disk used before milestone 2.

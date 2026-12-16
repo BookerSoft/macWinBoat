@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+*.xcodeproj
+xcuserdata/
+.DS_Store
+# VM images and install media never go in git
+*.qcow2
+*.iso
+*.fd

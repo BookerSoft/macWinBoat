@@ -13,7 +13,7 @@ macWinBoat aims to be a macOS counterpart to [WinBoat](https://github.com/TibixD
 
 ## Status
 
-Milestone 1: a CLI that checks the host and generates the VM and RemoteApp configuration. No VM is created yet.
+Windows installs unattended, and its apps open as Mac windows from launchers in `~/Applications/macWinBoat`, several at a time.
 
 ## How it works
 
@@ -26,6 +26,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and milestones.
 ```bash
 swift build
 .build/debug/macwinboat doctor        # check this Mac
+.build/debug/macwinboat sync-apps     # Mac launchers for the Windows apps
 .build/debug/macwinboat qemu-args     # print the VM's QEMU command
 .build/debug/macwinboat rdp-file --user boat --program 'C:\Windows\System32\notepad.exe'
 swift test

@@ -3,23 +3,27 @@ import Foundation
 /// The one RDP connection that all Windows apps share.
 ///
 /// Desktop Windows allows a single active session, so a second connection
-/// disconnects the first. Instead, the first app starts FreeRDP with
-/// `command-pipe`, which makes it listen on a FIFO, and later apps are sent to
-/// that FIFO as JSON and open in the same connection.
+/// disconnects the first. Instead, FreeRDP runs once with `command-pipe`, which
+/// makes it listen on a FIFO, and every app is sent to that FIFO as JSON.
 public struct AppSession: Sendable {
     /// Private directory that holds only FreeRDP's FIFO and our lock.
     public let runtimeDirectory: URL
     public let logFile: URL
+    /// The only Mac folder Windows can see, as \\tsclient\macwinboat.
+    public let shareDirectory: URL
+    public static let shareName = "macwinboat"
 
     public init(runtimeDirectory: URL = Paths.appSupport.appendingPathComponent("run", isDirectory: true),
-                logFile: URL = Paths.appSupport.appendingPathComponent("session.log")) {
+                logFile: URL = Paths.appSupport.appendingPathComponent("session.log"),
+                shareDirectory: URL = Paths.appSupport.appendingPathComponent("share", isDirectory: true)) {
         self.runtimeDirectory = runtimeDirectory
         self.logFile = logFile
+        self.shareDirectory = shareDirectory
     }
 
     public enum Outcome: Sendable { case startedSession, joinedSession }
 
-    /// Opens an app in the running session, or starts the session with it.
+    /// Opens an app in the running session, starting the session if needed.
     public func open(_ rdp: RDPFile, password: String, client: String, timeout: TimeInterval = 90) throws -> Outcome {
         try FileManager.default.createDirectory(at: runtimeDirectory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -29,23 +33,28 @@ public struct AppSession: Sendable {
         guard lock >= 0, flock(lock, LOCK_EX) == 0 else { throw VM.VMError.failed("cannot lock \(runtimeDirectory.path)") }
         defer { close(lock) }
 
-        if let fifo = connectFIFO() {
-            defer { close(fifo) }
-            let logged = logSize
-            try Self.send(Self.launchMessage(for: rdp), to: fifo)
-            // FreeRDP only logs a refused launch, so watch its log briefly. The
-            // pause also keeps messages apart: one read is parsed as one message.
-            for _ in 0..<10 {
-                Thread.sleep(forTimeInterval: 0.1)
-                if launchWasRefused(after: logged) {
-                    throw VM.VMError.failed("Windows refused to open \(rdp.program). Check the path, and answer any "
-                        + "administrator prompt that is on screen, then try again.")
-                }
-            }
-            return .joinedSession
+        let outcome: Outcome
+        let fifo: Int32
+        if let running = connectFIFO() {
+            (fifo, outcome) = (running, .joinedSession)
+        } else {
+            fifo = try start(rdp, password: password, client: client, timeout: timeout)
+            outcome = .startedSession
         }
-        try start(rdp, password: password, client: client, timeout: timeout)
-        return .startedSession
+        defer { close(fifo) }
+
+        let logged = logSize
+        try Self.send(Self.launchMessage(for: rdp), to: fifo)
+        // FreeRDP only logs a refused launch, so watch its log briefly. The
+        // pause also keeps messages apart: one read is parsed as one message.
+        for _ in 0..<10 {
+            Thread.sleep(forTimeInterval: 0.1)
+            if launchWasRefused(after: logged) {
+                throw VM.VMError.failed("Windows refused to open \(rdp.program). Check the path, and answer any "
+                    + "administrator prompt that is on screen, then try again.")
+            }
+        }
+        return outcome
     }
 
     var logSize: UInt64 {
@@ -88,16 +97,19 @@ public struct AppSession: Sendable {
         guard written == message.count else { throw VM.VMError.failed("could not reach the running session") }
     }
 
-    private func start(_ rdp: RDPFile, password: String, client: String, timeout: TimeInterval) throws {
+    private func start(_ rdp: RDPFile, password: String, client: String, timeout: TimeInterval) throws -> Int32 {
+        try FileManager.default.createDirectory(at: shareDirectory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
         let bundle = AppBundle(name: "macWinBoat")
-        try bundle.write(client: client)
+        try bundle.write(executable: client)
         guard FileManager.default.createFile(atPath: logFile.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
             throw VM.VMError.failed("cannot write \(logFile.path)")
         }
         let log = try FileHandle(forWritingTo: logFile)
         let p = Process()
         p.executableURL = bundle.executable
-        p.arguments = rdp.freeRDPArguments(sharedSession: true) + ["/from-stdin:force"]
+        p.arguments = rdp.sharedSessionArguments
+            + ["/drive:\(Self.shareName),\(shareDirectory.path)", "/from-stdin:force"]
         // FreeRDP puts its FIFO here.
         p.environment = ProcessInfo.processInfo.environment.merging(["XDG_RUNTIME_DIR": runtimeDirectory.path]) { $1 }
         let stdin = Pipe()
@@ -110,7 +122,7 @@ public struct AppSession: Sendable {
 
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if let fifo = connectFIFO() { close(fifo); return }
+            if let fifo = connectFIFO() { return fifo }
             guard p.isRunning else { throw VM.VMError.failed("FreeRDP could not connect to Windows; see \(logFile.path)") }
             Thread.sleep(forTimeInterval: 0.2)
         }

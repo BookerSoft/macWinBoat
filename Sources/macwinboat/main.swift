@@ -21,6 +21,7 @@ commands:
   open 'C:\\path\\app.exe' [--name NAME] [--args ARGS]
                               Open a Windows app as a Mac window. Apps share one connection,
                               so several can be open at once
+  sync-apps                   Create a Mac launcher, with icon, for every Start Menu app
   qemu-args [--iso PATH] [--answer PATH] [--tpm SOCKET] [--cpus N] [--memory MiB] [--display]
                               Print the QEMU command for the Windows VM
   rdp-file --user NAME --program 'C:\\path\\app.exe' [--name NAME] [--args ARGS]
@@ -29,7 +30,14 @@ commands:
                               Print FreeRDP arguments that open one Windows app
 """
 
+/// Set when a launcher started us: there is no terminal to print errors to.
+nonisolated(unsafe) var showErrorsInAlert = false
+
 func fail(_ message: String) -> Never {
+    if showErrorsInAlert {
+        CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, nil, nil, nil,
+                                       "macWinBoat" as CFString, message as CFString, nil, nil, nil, nil)
+    }
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(2)
 }
@@ -57,6 +65,32 @@ let firmwareCode = Paths.firmwareCode(forQEMUAt: "/opt/homebrew/bin/qemu-system-
     ?? "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
 let firmwareVarsTemplate = URL(fileURLWithPath: firmwareCode)
     .deletingLastPathComponent().appendingPathComponent("edk2-arm-vars.fd").path
+
+/// Starts the VM if it is off and waits until Windows takes connections.
+func ensureWindowsIsRunning(_ vm: VM) throws {
+    if !vm.isRunning { try vm.start(installISO: nil, firmwareCode: firmwareCode) }
+    try RDPProbe.waitUntilReady(port: RDPFile.defaultPort)
+}
+
+func freeRDPClient() -> String {
+    guard let client = Doctor().freeRDPClient else { fail("FreeRDP not found; run `brew install freerdp`") }
+    return client
+}
+
+// Inside a launcher app: hand over to the helper and quit.
+if let program = Bundle.main.object(forInfoDictionaryKey: Launchers.programKey) as? String {
+    showErrorsInAlert = true
+    let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? defaultAppName(program)
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    p.arguments = Launchers().openArguments(
+        program: program, name: name,
+        arguments: Bundle.main.object(forInfoDictionaryKey: Launchers.argumentsKey) as? String)
+    do { try p.run() } catch { fail("\(error)") }
+    p.waitUntilExit()
+    if p.terminationStatus != 0 { fail("The macWinBoat helper is missing. Run `macwinboat sync-apps` again.") }
+    exit(0)
+}
 
 let argv = CommandLine.arguments.dropFirst()
 guard let command = argv.first else { print(usage); exit(0) }
@@ -172,14 +206,30 @@ case "sendkey":
 
 case "open":
     guard let program = rest.first else { fail("usage: macwinboat open 'C:\\path\\app.exe' [--name NAME]") }
-    let o = parseOptions(rest.dropFirst())
+    let o = parseOptions(rest.dropFirst(), flags: ["gui"])
+    showErrorsInAlert = o["gui"] != nil
     do {
-        let creds = try VM().loadCredentials()
+        let vm = VM()
+        let creds = try vm.loadCredentials()
         let rdp = RDPFile(username: creds.username, program: program,
                           name: o["name"] ?? defaultAppName(program), arguments: o["args"])
-        guard let client = Doctor().freeRDPClient else { fail("FreeRDP not found; run `brew install freerdp`") }
-        let outcome = try AppSession().open(rdp, password: creds.password, client: client)
+        try ensureWindowsIsRunning(vm)
+        let outcome = try AppSession().open(rdp, password: creds.password, client: freeRDPClient())
         print(outcome == .joinedSession ? "Opened \(rdp.name) in the running session" : "Connected to Windows and opened \(rdp.name)")
+    } catch { fail("\(error)") }
+
+case "sync-apps":
+    do {
+        let vm = VM()
+        let creds = try vm.loadCredentials()
+        try ensureWindowsIsRunning(vm)
+        let launchers = Launchers()
+        let result = try AppScan().run(credentials: creds, client: freeRDPClient()) { apps, icons in
+            try launchers.sync(apps, icons: icons, tool: Bundle.main.executablePath ?? CommandLine.arguments[0])
+        }
+        print("\(result.written.count) launchers in \(launchers.directory.path):")
+        result.written.sorted().forEach { print("  \($0)") }
+        if !result.removed.isEmpty { print("Removed: \(result.removed.sorted().joined(separator: ", "))") }
     } catch { fail("\(error)") }
 
 case "-h", "--help", "help":

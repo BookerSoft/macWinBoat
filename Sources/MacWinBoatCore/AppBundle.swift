@@ -1,6 +1,6 @@
 import Foundation
 
-/// A small `.app` wrapped around a copy of the FreeRDP client.
+/// A small `.app` wrapped around a copy of a command-line executable.
 ///
 /// macOS takes the name in the menu bar, Dock and app switcher from the bundle
 /// that contains the running executable. Run directly, every Windows app would
@@ -8,10 +8,15 @@ import Foundation
 public struct AppBundle: Sendable {
     public let name: String
     public let directory: URL
+    /// Keeps a short-lived app from flashing up its own Dock icon.
+    public let hidden: Bool
+    public let extraInfo: [String: String]
 
-    public init(name: String, directory: URL = Paths.appsDirectory) {
+    public init(name: String, directory: URL = Paths.appsDirectory, hidden: Bool = false, extraInfo: [String: String] = [:]) {
         self.name = name
         self.directory = directory
+        self.hidden = hidden
+        self.extraInfo = extraInfo
     }
 
     /// The name with characters that are unsafe in a file name replaced.
@@ -33,7 +38,7 @@ public struct AppBundle: Sendable {
     public var executable: URL { url.appendingPathComponent("Contents/MacOS/\(fileName)") }
 
     var infoPlist: [String: Any] {
-        [
+        var info: [String: Any] = [
             "CFBundleName": name,
             "CFBundleDisplayName": name,
             "CFBundleIdentifier": identifier,
@@ -42,17 +47,28 @@ public struct AppBundle: Sendable {
             "CFBundleShortVersionString": "1.0",
             "CFBundleVersion": "1",
             "NSHighResolutionCapable": true,
+            "CFBundleIconFile": "AppIcon",
         ]
+        if hidden { info["LSUIElement"] = true }
+        info.merge(extraInfo) { current, _ in current }
+        return info
     }
 
-    /// Writes the bundle. The client is copied each time so that the bundle
-    /// keeps working after Homebrew upgrades FreeRDP.
-    public func write(client: String) throws {
+    /// Writes the bundle. The executable is copied each time so that the bundle
+    /// keeps working after the original is upgraded.
+    public func write(executable original: String, icon: Data? = nil) throws {
         let fm = FileManager.default
-        let source = URL(fileURLWithPath: client).resolvingSymlinksInPath()
+        let source = URL(fileURLWithPath: original).resolvingSymlinksInPath()
         try fm.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
         let plist = try PropertyListSerialization.data(fromPropertyList: infoPlist, format: .xml, options: 0)
         try plist.write(to: url.appendingPathComponent("Contents/Info.plist"), options: .atomic)
+        let iconFile = url.appendingPathComponent("Contents/Resources/AppIcon.icns")
+        if let icon {
+            try fm.createDirectory(at: iconFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try icon.write(to: iconFile, options: .atomic)
+        } else if fm.fileExists(atPath: iconFile.path) {
+            try fm.removeItem(at: iconFile)
+        }
         // Remove rather than overwrite: a running copy keeps its old file.
         if fm.fileExists(atPath: executable.path) { try fm.removeItem(at: executable) }
         try fm.copyItem(at: source, to: executable)

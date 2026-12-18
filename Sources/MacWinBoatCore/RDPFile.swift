@@ -3,6 +3,9 @@ import Foundation
 /// Builds a `.rdp` file that opens a single Windows program as a RemoteApp,
 /// so it appears as its own window on the Mac instead of a full desktop.
 public struct RDPFile: Sendable, Equatable {
+    /// Mac port that forwards to Windows' RDP port.
+    public static let defaultPort = 13389
+
     public var host: String
     public var port: Int
     public var username: String
@@ -14,7 +17,7 @@ public struct RDPFile: Sendable, Equatable {
 
     public init(
         host: String = "127.0.0.1",
-        port: Int = 13389,
+        port: Int = RDPFile.defaultPort,
         username: String,
         program: String,
         name: String,
@@ -50,17 +53,21 @@ public struct RDPFile: Sendable, Equatable {
     /// Arguments for FreeRDP 3 (`xfreerdp` / `sdl-freerdp`) to open the same app.
     /// The password is deliberately left out; FreeRDP prompts for it, or the
     /// caller passes it through `/from-stdin`.
-    public var freeRDPArguments: [String] { freeRDPArguments(sharedSession: false) }
-
-    /// With `sharedSession`, FreeRDP also accepts more apps through a FIFO.
-    public func freeRDPArguments(sharedSession: Bool) -> [String] {
+    public var freeRDPArguments: [String] {
         var appSpec = "program:\(program),name:\(name)"
         if let arguments { appSpec += ",cmd:\(arguments)" }
-        if sharedSession { appSpec += ",command-pipe" }
-        return [
+        return freeRDPArguments(app: appSpec)
+    }
+
+    /// Arguments for a connection that opens no app itself and instead takes
+    /// apps through FreeRDP's launch FIFO (see `AppSession`).
+    public var sharedSessionArguments: [String] { freeRDPArguments(app: "command-pipe") }
+
+    private func freeRDPArguments(app: String) -> [String] {
+        [
             "/v:\(host):\(port)",
             "/u:\(username)",
-            "/app:\(appSpec)",
+            "/app:\(app)",
             "/cert:ignore",
             "+clipboard",
             "/sound:sys:mac",

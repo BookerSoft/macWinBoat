@@ -108,8 +108,8 @@ import Testing
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let bundle = AppBundle(name: "Notepad", directory: dir)
-        try bundle.write(client: "/usr/bin/true")
-        try bundle.write(client: "/usr/bin/true") // rewriting works too
+        try bundle.write(executable: "/usr/bin/true")
+        try bundle.write(executable: "/usr/bin/true") // rewriting works too
         #expect(Bundle(url: bundle.url)?.infoDictionary?["CFBundleName"] as? String == "Notepad")
         #expect(FileManager.default.isExecutableFile(atPath: bundle.executable.path))
         try VM().run("/usr/bin/codesign", ["--verify", "--strict", bundle.url.path])
@@ -155,8 +155,39 @@ import Testing
         #expect(!session.launchWasRefused(after: session.logSize))
     }
 
-    @Test func onlySharedSessionsUseTheCommandPipe() {
-        #expect(rdp.freeRDPArguments(sharedSession: true).contains { $0.hasPrefix("/app:") && $0.hasSuffix(",command-pipe") })
+    @Test func sharedSessionsTakeAppsFromTheFIFOOnly() {
+        #expect(rdp.sharedSessionArguments.contains("/app:command-pipe"))
         #expect(!rdp.freeRDPArguments.contains { $0.contains("command-pipe") })
+    }
+}
+
+@Suite struct LauncherTests {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    var launchers: Launchers {
+        Launchers(directory: dir.appendingPathComponent("apps"), helperDirectory: dir)
+    }
+    let paint = WindowsApp(name: "Paint", program: #"C:\paint.exe"#, arguments: "", icon: "../../etc/passwd")
+    let tool = WindowsApp(name: "Tool", program: #"C:\tool.exe"#, arguments: "/7", icon: nil)
+
+    @Test func syncAddsUpdatesAndRemovesOnlyItsOwnLaunchers() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let mine = launchers.directory.appendingPathComponent("Mine.app/Contents")
+        try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
+        #expect(try launchers.sync([paint, tool, paint], icons: dir, tool: "/usr/bin/true").written == ["Paint", "Tool"])
+        let info = Bundle(url: launchers.directory.appendingPathComponent("Tool.app"))?.infoDictionary
+        #expect(info?[Launchers.programKey] as? String == tool.program)
+        #expect(info?[Launchers.argumentsKey] as? String == "/7")
+        #expect(try launchers.sync([paint], icons: dir, tool: "/usr/bin/true").removed == ["Tool"])
+        #expect(FileManager.default.fileExists(atPath: mine.path))
+    }
+
+    @Test func parsesTheScanReply() throws {
+        let ok = #"{"apps":[{"name":"Paint","program":"C:\\p.exe","arguments":"","icon":null}]}"#
+        #expect(try AppScan.parse(Data(ok.utf8)).first?.program == #"C:\p.exe"#)
+        #expect(throws: VM.VMError.self) { try AppScan.parse(Data(#"{"error":"nope"}"#.utf8)) }
+    }
+
+    @Test func probeFailsWhenNothingListens() {
+        #expect(!RDPProbe.isReady(port: 1, timeout: 1))
     }
 }

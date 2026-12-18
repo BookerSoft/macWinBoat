@@ -33,6 +33,11 @@ public enum Paths {
     /// Generated Mac app bundles, one per Windows app.
     public static var appsDirectory: URL { appSupport.appendingPathComponent("apps", isDirectory: true) }
 
+    /// Where launchers go. Spotlight and Finder pick up ~/Applications.
+    public static var launchersDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/macWinBoat", isDirectory: true)
+    }
+
     /// The VM directory from settings, or the default under Application Support.
     public static var vmDirectory: URL {
         if let custom = Settings.load().vmDirectory {

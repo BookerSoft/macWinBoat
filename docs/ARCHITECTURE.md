@@ -40,7 +40,15 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    as JSON. Each app still gets its own Mac window. Because it is one Mac
    process, macOS shows one name ("macWinBoat") for all of them in the Dock
    and menu bar. Windows blocks launches while an administrator prompt is up.
-5. **Mac integration** (later). Menu bar app, generated `.app` shims so
+5. **Launchers** (`AppScan`, `Launchers`). `macwinboat sync-apps` runs a
+   PowerShell script in the shared session that reads the Start Menu and
+   extracts icons. It answers through a folder Windows sees as
+   `\\tsclient\macwinboat`, the only Mac folder shared with it. Each app
+   becomes a small `.app` in `~/Applications/macWinBoat`, which Spotlight and
+   the Dock can use. Launchers hand over to one helper app, which starts the VM
+   if needed, waits for RDP and opens the program. Run `sync-apps` again after
+   installing or removing Windows programs.
+6. **Mac integration** (later). Menu bar app, generated `.app` shims so
    Windows apps appear in Launchpad, Spotlight and the Dock, shared folder
    (`~/` mounted in Windows), clipboard and audio.
 

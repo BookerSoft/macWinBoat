@@ -60,14 +60,3 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
 3. Connect with FreeRDP RemoteApp and open Notepad as a Mac window.
 4. Guest agent: list apps, generate Mac launchers.
 5. Menu bar app with VM start/stop and an app list.
-
-## Host notes (Joshua's Mac, 2026-12-16)
-
-- Apple M1 Pro, 16 GB RAM, macOS 26.7.
-- QEMU 11.0 installed with EDK2 aarch64 firmware. XQuartz installed.
-- FreeRDP 3.34 (`sdl-freerdp` and `xfreerdp`, both accept `/app`) and swtpm
-  installed with Homebrew.
-- The VM lives on `/Volumes/Data1/macWinBoat` (APFS, about 219 GB free), set
-  with `macwinboat set-vm-dir`. It is a removable SD-card volume, so it must
-  stay mounted while the VM runs, and disk speed may be lower than the
-  internal SSD.

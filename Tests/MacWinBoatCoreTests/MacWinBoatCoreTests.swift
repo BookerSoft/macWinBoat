@@ -102,3 +102,23 @@ import Testing
         #expect(p.contains(where: \.isUppercase) && p.contains(where: \.isLowercase) && p.contains(where: \.isNumber))
     }
 }
+
+@Suite struct AppBundleTests {
+    @Test func writesSignedBundleNamedAfterTheApp() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bundle = AppBundle(name: "Notepad", directory: dir)
+        try bundle.write(client: "/usr/bin/true")
+        try bundle.write(client: "/usr/bin/true") // rewriting works too
+        #expect(Bundle(url: bundle.url)?.infoDictionary?["CFBundleName"] as? String == "Notepad")
+        #expect(FileManager.default.isExecutableFile(atPath: bundle.executable.path))
+        try VM().run("/usr/bin/codesign", ["--verify", "--strict", bundle.url.path])
+    }
+
+    @Test func namesStayInsideTheDirectory() {
+        let dir = URL(fileURLWithPath: "/apps")
+        #expect(AppBundle(name: "../evil", directory: dir).url.path == "/apps/-evil.app")
+        #expect(AppBundle(name: "..", directory: dir).url.path == "/apps/Windows App.app")
+        #expect(AppBundle(name: "a b").identifier != AppBundle(name: "ab").identifier)
+    }
+}

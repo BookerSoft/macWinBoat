@@ -177,8 +177,10 @@ case "open":
         let rdp = RDPFile(username: creds.username, program: program,
                           name: o["name"] ?? defaultAppName(program))
         guard let client = Doctor().freeRDPClient else { fail("FreeRDP not found; run `brew install freerdp`") }
+        let bundle = AppBundle(name: rdp.name)
+        try bundle.write(client: client)
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: client)
+        p.executableURL = bundle.executable
         p.arguments = rdp.freeRDPArguments + ["/from-stdin:force"]
         let stdin = Pipe()
         p.standardInput = stdin

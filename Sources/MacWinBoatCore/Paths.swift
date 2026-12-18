@@ -30,6 +30,9 @@ public enum Paths {
 
     public static var defaultVMDirectory: URL { appSupport.appendingPathComponent("vm", isDirectory: true) }
 
+    /// Generated Mac app bundles, one per Windows app.
+    public static var appsDirectory: URL { appSupport.appendingPathComponent("apps", isDirectory: true) }
+
     /// The VM directory from settings, or the default under Application Support.
     public static var vmDirectory: URL {
         if let custom = Settings.load().vmDirectory {

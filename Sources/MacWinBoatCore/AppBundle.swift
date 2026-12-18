@@ -11,12 +11,15 @@ public struct AppBundle: Sendable {
     /// Keeps a short-lived app from flashing up its own Dock icon.
     public let hidden: Bool
     public let extraInfo: [String: String]
+    private let customIdentifier: String?
 
-    public init(name: String, directory: URL = Paths.appsDirectory, hidden: Bool = false, extraInfo: [String: String] = [:]) {
+    public init(name: String, directory: URL = Paths.appsDirectory, hidden: Bool = false, extraInfo: [String: String] = [:],
+                identifier: String? = nil) {
         self.name = name
         self.directory = directory
         self.hidden = hidden
         self.extraInfo = extraInfo
+        self.customIdentifier = identifier
     }
 
     /// The name with characters that are unsafe in a file name replaced.
@@ -28,7 +31,7 @@ public struct AppBundle: Sendable {
 
     /// Stable and unique per name, using only characters allowed in a bundle id.
     public var identifier: String {
-        "com.macwinboat.app." + fileName.lowercased().utf8.map { byte in
+        customIdentifier ?? "com.macwinboat.app." + fileName.lowercased().utf8.map { byte in
             let c = Character(UnicodeScalar(byte))
             return c.isASCII && (c.isLetter || c.isNumber) ? String(c) : String(format: "-%02x", byte)
         }.joined()

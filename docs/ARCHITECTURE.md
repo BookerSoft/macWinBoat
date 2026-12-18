@@ -48,9 +48,13 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    the Dock can use. Launchers hand over to one helper app, which starts the VM
    if needed, waits for RDP and opens the program. Run `sync-apps` again after
    installing or removing Windows programs.
-6. **Mac integration** (later). Menu bar app, generated `.app` shims so
-   Windows apps appear in Launchpad, Spotlight and the Dock, shared folder
-   (`~/` mounted in Windows), clipboard and audio.
+6. **Menu bar icon** (`MenuBar`, `WindowsStateTracker`). `macwinboat menu-bar`
+   installs `~/Applications/macWinBoat.app`, which shows whether Windows is
+   off, starting, running or shutting down, with Start, Shut Down and the app
+   list. A launcher that has to start Windows also shows the icon. Quitting it
+   leaves Windows running.
+7. **Mac integration** (later). Sharing chosen Mac folders with Windows, and
+   separate Dock entries per Windows app.
 
 ## Milestones
 

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import MacWinBoatCore
 
 let usage = """
@@ -21,6 +21,7 @@ commands:
   open 'C:\\path\\app.exe' [--name NAME] [--args ARGS]
                               Open a Windows app as a Mac window. Apps share one connection,
                               so several can be open at once
+  menu-bar                    Install and show the menu bar icon (~/Applications/macWinBoat.app)
   sync-apps                   Create a Mac launcher, with icon, for every Start Menu app
   qemu-args [--iso PATH] [--answer PATH] [--tpm SOCKET] [--cpus N] [--memory MiB] [--display]
                               Print the QEMU command for the Windows VM
@@ -61,21 +62,36 @@ func defaultAppName(_ program: String) -> String {
         .map { String($0).replacingOccurrences(of: ".exe", with: "", options: .caseInsensitive) } ?? program
 }
 
-let firmwareCode = Paths.firmwareCode(forQEMUAt: "/opt/homebrew/bin/qemu-system-aarch64")
-    ?? "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
-let firmwareVarsTemplate = URL(fileURLWithPath: firmwareCode)
-    .deletingLastPathComponent().appendingPathComponent("edk2-arm-vars.fd").path
-
 /// Starts the VM if it is off and waits until Windows takes connections.
 func ensureWindowsIsRunning(_ vm: VM) throws {
-    if !vm.isRunning { try vm.start(installISO: nil, firmwareCode: firmwareCode) }
+    if !vm.isRunning {
+        // Booting takes a while; the menu bar icon shows that it is happening.
+        let menu = Launchers.menuBarApp.url
+        if FileManager.default.fileExists(atPath: menu.path) {
+            try? vm.run("/usr/bin/open", ["-g", menu.path])
+        }
+        try vm.startInstalled()
+    }
     try RDPProbe.waitUntilReady(port: RDPFile.defaultPort)
 }
 
-func freeRDPClient() -> String {
-    guard let client = Doctor().freeRDPClient else { fail("FreeRDP not found; run `brew install freerdp`") }
+func freeRDPClient() throws -> String {
+    guard let client = Doctor().freeRDPClient else { throw VM.VMError.missing("FreeRDP; run `brew install freerdp`") }
     return client
 }
+
+/// Reads the Windows Start Menu and refreshes the Mac launchers.
+func syncApps() throws -> (written: [String], removed: [String]) {
+    let vm = VM()
+    let creds = try vm.loadCredentials()
+    try ensureWindowsIsRunning(vm)
+    let tool = Bundle.main.executablePath ?? CommandLine.arguments[0]
+    return try AppScan().run(credentials: creds, client: freeRDPClient()) { apps, icons in
+        try Launchers().sync(apps, icons: icons, tool: tool)
+    }
+}
+
+if Bundle.main.object(forInfoDictionaryKey: Launchers.menuBarKey) != nil { MenuBar.run() }
 
 // Inside a launcher app: hand over to the helper and quit.
 if let program = Bundle.main.object(forInfoDictionaryKey: Launchers.programKey) as? String {
@@ -92,6 +108,8 @@ if let program = Bundle.main.object(forInfoDictionaryKey: Launchers.programKey) 
     exit(0)
 }
 
+let firmwareVarsTemplate = URL(fileURLWithPath: VM.firmwareCode)
+    .deletingLastPathComponent().appendingPathComponent("edk2-arm-vars.fd").path
 let argv = CommandLine.arguments.dropFirst()
 guard let command = argv.first else { print(usage); exit(0) }
 let rest = argv.dropFirst()
@@ -121,7 +139,7 @@ case "qemu-args":
     let o = parseOptions(rest, flags: ["display"])
     let dir = Paths.vmDirectory
     let config = QEMUConfig(
-        firmwareCode: firmwareCode,
+        firmwareCode: VM.firmwareCode,
         firmwareVars: dir.appendingPathComponent("efi-vars.fd").path,
         diskImage: dir.appendingPathComponent("windows.qcow2").path,
         installISO: o["iso"],
@@ -173,7 +191,7 @@ case "install", "start":
     if command == "install", iso == nil { fail("--iso is required") }
     let vm = VM()
     do {
-        try vm.start(installISO: iso, firmwareCode: firmwareCode, headless: o["display"] == nil)
+        try vm.start(installISO: iso, firmwareCode: VM.firmwareCode, headless: o["display"] == nil)
         print("VM started (pid file \(vm.qemuPidFile.path))")
         if command == "install" {
             // The Windows ISO waits a few seconds for "Press any key to boot from
@@ -218,16 +236,24 @@ case "open":
         print(outcome == .joinedSession ? "Opened \(rdp.name) in the running session" : "Connected to Windows and opened \(rdp.name)")
     } catch { fail("\(error)") }
 
+case "menu-bar":
+    do {
+        let app = Launchers.menuBarApp
+        // Replace a running copy, or `open` would just keep the old version.
+        let old = NSRunningApplication.runningApplications(withBundleIdentifier: app.identifier)
+        old.forEach { $0.terminate() }
+        for _ in 0..<50 where old.contains(where: { !$0.isTerminated }) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        try app.write(executable: Bundle.main.executablePath ?? CommandLine.arguments[0])
+        try VM().run("/usr/bin/open", ["-g", app.url.path])
+        print("Started \(app.url.path)")
+    } catch { fail("\(error)") }
+
 case "sync-apps":
     do {
-        let vm = VM()
-        let creds = try vm.loadCredentials()
-        try ensureWindowsIsRunning(vm)
-        let launchers = Launchers()
-        let result = try AppScan().run(credentials: creds, client: freeRDPClient()) { apps, icons in
-            try launchers.sync(apps, icons: icons, tool: Bundle.main.executablePath ?? CommandLine.arguments[0])
-        }
-        print("\(result.written.count) launchers in \(launchers.directory.path):")
+        let result = try syncApps()
+        print("\(result.written.count) launchers in \(Launchers().directory.path):")
         result.written.sorted().forEach { print("  \($0)") }
         if !result.removed.isEmpty { print("Removed: \(result.removed.sorted().joined(separator: ", "))") }
     } catch { fail("\(error)") }

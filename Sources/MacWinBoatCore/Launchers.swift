@@ -11,6 +11,15 @@ public struct Launchers: Sendable {
     public static let programKey = "MWBProgram"
     public static let argumentsKey = "MWBArguments"
 
+    /// Marks the bundle that shows the menu bar icon.
+    public static let menuBarKey = "MWBMenuBar"
+
+    /// The app that shows the menu bar icon.
+    public static var menuBarApp: AppBundle {
+        AppBundle(name: "macWinBoat", directory: Paths.launchersDirectory.deletingLastPathComponent(), hidden: true,
+                  extraInfo: [menuBarKey: "1"], identifier: "com.macwinboat.menubar")
+    }
+
     public let directory: URL
     public let helperDirectory: URL
 
@@ -52,6 +61,13 @@ public struct Launchers: Sendable {
             removed.append(url.deletingPathExtension().lastPathComponent)
         }
         return (written.map(\.name), removed)
+    }
+
+    /// The launchers on disk, by name.
+    public func installed() -> [URL] {
+        let found = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return found.filter { $0.pathExtension == "app" && isLauncher($0) }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
     func isLauncher(_ url: URL) -> Bool {

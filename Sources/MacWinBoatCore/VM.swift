@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Windows VM on disk: creates it, starts and stops QEMU and swtpm.
-public struct VM {
+public struct VM: Sendable {
     public struct Credentials: Codable, Sendable {
         public var username: String
         public var password: String
@@ -111,7 +111,18 @@ public struct VM {
         )
     }
 
-    public var isRunning: Bool { pid(from: qemuPidFile).map(processAlive) ?? false }
+    public var isRunning: Bool { livePid(from: qemuPidFile, of: qemuBinary) != nil }
+
+    /// QEMU's UEFI image, from wherever Homebrew put it.
+    public static var firmwareCode: String {
+        Paths.firmwareCode(forQEMUAt: "/opt/homebrew/bin/qemu-system-aarch64")
+            ?? "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
+    }
+
+    /// Starts the installed Windows in the background.
+    public func startInstalled() throws {
+        try start(installISO: nil, firmwareCode: Self.firmwareCode)
+    }
 
     /// Starts swtpm and QEMU in the background.
     public func start(installISO: String?, firmwareCode: String, headless: Bool = true) throws {
@@ -121,7 +132,7 @@ public struct VM {
         for stale in [qmpSocket, tpmSocket] where fm.fileExists(atPath: stale.path) {
             try? fm.removeItem(at: stale)
         }
-        if !(pid(from: tpmPidFile).map(processAlive) ?? false) {
+        if livePid(from: tpmPidFile, of: swtpm) == nil {
             try run(swtpm, ["socket", "--tpm2",
                             "--tpmstate", "dir=\(tpmDirectory.path)",
                             "--ctrl", "type=unixio,path=\(tpmSocket.path)",
@@ -134,7 +145,7 @@ public struct VM {
 
     /// Asks Windows to shut down (ACPI power button), or kills QEMU if `force`.
     public func stop(force: Bool = false) throws {
-        guard let pid = pid(from: qemuPidFile), processAlive(pid) else { return }
+        guard let pid = livePid(from: qemuPidFile, of: qemuBinary) else { return }
         if force {
             kill(pid, SIGTERM)
         } else {
@@ -144,14 +155,19 @@ public struct VM {
 
     public func qmp() throws -> QMPClient { try QMPClient(socketPath: qmpSocket.path) }
 
-    func pid(from url: URL) -> pid_t? {
-        (try? String(contentsOf: url, encoding: .utf8))
-            .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    /// The pid in a pid file, if that process is alive and still runs `tool`.
+    /// After a crash or a Mac restart the file can name an unrelated process.
+    func livePid(from url: URL, of tool: String) -> pid_t? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8),
+              let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &path, UInt32(path.count))
+        guard length > 0 else { return nil }
+        let running = URL(fileURLWithPath: String(decoding: path[0..<Int(length)], as: UTF8.self)).lastPathComponent
+        return running == URL(fileURLWithPath: tool).lastPathComponent ? pid : nil
     }
 
-    func processAlive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }
-
-    func run(_ tool: String, _ args: [String]) throws {
+    public func run(_ tool: String, _ args: [String]) throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args

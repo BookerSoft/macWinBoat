@@ -191,3 +191,39 @@ import Testing
         #expect(!RDPProbe.isReady(port: 1, timeout: 1))
     }
 }
+
+@Suite struct WindowsStateTests {
+    @Test func followsABootAndAShutdown() {
+        var t = WindowsStateTracker()
+        t.update(vmExists: true, vmRunning: false) { false }; #expect(t.state == .off)
+        t.update(vmExists: true, vmRunning: true) { false }; #expect(t.state == .starting)
+        t.update(vmExists: true, vmRunning: true) { true }; #expect(t.state == .running)
+        t.requestedStop(); #expect(t.state == .shuttingDown)
+        t.update(vmExists: true, vmRunning: true) { true }; #expect(t.state == .shuttingDown)
+        t.update(vmExists: true, vmRunning: false) { false }; #expect(t.state == .off)
+        t.update(vmExists: true, vmRunning: true) { false }; #expect(t.state == .starting)
+    }
+
+    @Test func noticesAShutdownStartedElsewhereAndAMissingDrive() {
+        var t = WindowsStateTracker()
+        t.update(vmExists: true, vmRunning: true) { true }
+        t.update(vmExists: true, vmRunning: true) { false }; #expect(t.state == .shuttingDown)
+        t.update(vmExists: false, vmRunning: false) { false }; #expect(t.state == .unavailable)
+    }
+
+    @Test func anIgnoredShutdownGoesBackToRunning() {
+        var t = WindowsStateTracker()
+        t.update(vmExists: true, vmRunning: true) { true }
+        t.requestedStop(); t.stopTimedOut()
+        t.update(vmExists: true, vmRunning: true) { true }; #expect(t.state == .running)
+    }
+
+    @Test func aPidFileOnlyCountsForItsOwnProgram() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try "\(getpid())\n".write(to: file, atomically: true, encoding: .utf8)
+        let me = try #require(Bundle.main.executablePath)
+        #expect(VM().livePid(from: file, of: "/opt/homebrew/bin/qemu-system-aarch64") == nil)
+        #expect(VM().livePid(from: file, of: CommandLine.arguments.first ?? me) == getpid())
+    }
+}

@@ -5,7 +5,13 @@ public struct Settings: Codable, Sendable, Equatable {
     /// Where the VM's disk, firmware variables and TPM state live.
     public var vmDirectory: String?
 
-    public init(vmDirectory: String? = nil) { self.vmDirectory = vmDirectory }
+    /// A Mac folder that Windows apps can use. Nothing is shared unless this is set.
+    public var sharedFolder: String?
+
+    public init(vmDirectory: String? = nil, sharedFolder: String? = nil) {
+        self.vmDirectory = vmDirectory
+        self.sharedFolder = sharedFolder
+    }
 
     public static func load(from url: URL = Paths.configFile) -> Settings {
         guard let data = try? Data(contentsOf: url) else { return Settings() }

@@ -227,3 +227,56 @@ import Testing
         #expect(VM().livePid(from: file, of: CommandLine.arguments.first ?? me) == getpid())
     }
 }
+
+@Suite struct SharedFolderTests {
+    /// A fake home with the kinds of items a real one has.
+    func withHome(_ body: (URL, SharedFolder) throws -> Void) throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        let home = root.appendingPathComponent("home"), links = root.appendingPathComponent("links")
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: links.path)
+            try? fm.removeItem(at: root)
+        }
+        for name in ["Documents", ".ssh", "Library", "Applications", "vms/windows"] {
+            try fm.createDirectory(at: home.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try "hi".write(to: home.appendingPathComponent("note.txt"), atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(atPath: home.appendingPathComponent("keys").path,
+                                  withDestinationPath: home.appendingPathComponent(".ssh").path)
+        try body(home, SharedFolder(folder: home, home: home, links: links,
+                                    vmDirectory: home.appendingPathComponent("vms/windows")))
+    }
+
+    @Test func homeLeavesOutPrivateItems() throws {
+        try withHome { _, shared in
+            let path = try shared.prepare()
+            #expect(try FileManager.default.contentsOfDirectory(atPath: path).sorted() == ["Documents", "note.txt"])
+            #expect(throws: (any Error).self) { try "x".write(toFile: path + "/new.txt", atomically: false, encoding: .utf8) }
+            try "x".write(toFile: path + "/Documents/new.txt", atomically: false, encoding: .utf8)
+        }
+    }
+
+    @Test func linksFollowTheHomeFolderWithoutDeletingAnything() throws {
+        try withHome { home, shared in
+            let fm = FileManager.default, path = try shared.prepare()
+            try fm.moveItem(at: home.appendingPathComponent("Documents"), to: home.appendingPathComponent("Papers"))
+            _ = try shared.prepare()
+            #expect(try fm.contentsOfDirectory(atPath: path).sorted() == ["Papers", "note.txt"])
+            #expect(fm.fileExists(atPath: home.appendingPathComponent("note.txt").path))
+        }
+    }
+
+    @Test func refusesFoldersThatHoldSecrets() throws {
+        try withHome { home, _ in
+            func problem(_ url: URL) -> String? {
+                SharedFolder(folder: url, home: home, links: home, vmDirectory: home.appendingPathComponent("vms/windows")).problem
+            }
+            #expect(problem(URL(fileURLWithPath: "/")) != nil)
+            #expect(problem(home.deletingLastPathComponent()) != nil)
+            #expect(problem(home.appendingPathComponent("vms")) != nil)
+            #expect(problem(home.appendingPathComponent("missing")) != nil)
+            #expect(problem(home.appendingPathComponent("Documents")) == nil)
+        }
+    }
+}

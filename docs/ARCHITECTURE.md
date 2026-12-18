@@ -43,7 +43,7 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
 5. **Launchers** (`AppScan`, `Launchers`). `macwinboat sync-apps` runs a
    PowerShell script in the shared session that reads the Start Menu and
    extracts icons. It answers through a folder Windows sees as
-   `\\tsclient\macwinboat`, the only Mac folder shared with it. Each app
+   `\\tsclient\macwinboat`, a folder used only for this. Each app
    becomes a small `.app` in `~/Applications/macWinBoat`, which Spotlight and
    the Dock can use. Launchers hand over to one helper app, which starts the VM
    if needed, waits for RDP and opens the program. Run `sync-apps` again after
@@ -53,8 +53,13 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    off, starting, running or shutting down, with Start, Shut Down and the app
    list. A launcher that has to start Windows also shows the icon. Quitting it
    leaves Windows running.
-7. **Mac integration** (later). Sharing chosen Mac folders with Windows, and
-   separate Dock entries per Windows app.
+7. **Shared folder** (`SharedFolder`). `macwinboat share-folder PATH` gives
+   Windows a Mac folder as `\\tsclient\Mac`; nothing is shared by default. The
+   home folder isn't shared directly: Windows gets a read-only folder of links
+   to its visible items, without hidden files, links, Library, Applications or
+   the folder with the VM. Inside those items Windows can read, change and
+   delete, and links or hidden files deeper down are reachable.
+8. **Separate Dock entries** per Windows app (later).
 
 ## Milestones
 

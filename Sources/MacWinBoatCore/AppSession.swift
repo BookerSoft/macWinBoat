@@ -9,7 +9,7 @@ public struct AppSession: Sendable {
     /// Private directory that holds only FreeRDP's FIFO and our lock.
     public let runtimeDirectory: URL
     public let logFile: URL
-    /// The only Mac folder Windows can see, as \\tsclient\macwinboat.
+    /// Passes scripts and results between us and Windows, as \\tsclient\macwinboat.
     public let shareDirectory: URL
     public static let shareName = "macwinboat"
 
@@ -24,7 +24,7 @@ public struct AppSession: Sendable {
     public enum Outcome: Sendable { case startedSession, joinedSession }
 
     /// Opens an app in the running session, starting the session if needed.
-    public func open(_ rdp: RDPFile, password: String, client: String, timeout: TimeInterval = 90) throws -> Outcome {
+    public func open(_ rdp: RDPFile, password: String, client: String, timeout: TimeInterval = 45) throws -> Outcome {
         try FileManager.default.createDirectory(at: runtimeDirectory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         // Held until the app is handed over, so that two opens at once can't
@@ -33,12 +33,19 @@ public struct AppSession: Sendable {
         guard lock >= 0, flock(lock, LOCK_EX) == 0 else { throw VM.VMError.failed("cannot lock \(runtimeDirectory.path)") }
         defer { close(lock) }
 
+        // Also while a session runs, so that new items in the home folder show up.
+        let drive = try SharedFolder.chosen?.prepare()
+
         let outcome: Outcome
         let fifo: Int32
         if let running = connectFIFO() {
             (fifo, outcome) = (running, .joinedSession)
         } else {
-            fifo = try start(rdp, password: password, client: client, timeout: timeout)
+            // Connecting takes seconds, but once it hung right after signing in.
+            // A fresh connection gets past that, so try twice.
+            fifo = try start(rdp, password: password, client: client, drive: drive, timeout: timeout)
+                ?? start(rdp, password: password, client: client, drive: drive, timeout: timeout)
+                ?? { throw VM.VMError.failed("Windows did not answer; see \(logFile.path)") }()
             outcome = .startedSession
         }
         defer { close(fifo) }
@@ -97,7 +104,8 @@ public struct AppSession: Sendable {
         guard written == message.count else { throw VM.VMError.failed("could not reach the running session") }
     }
 
-    private func start(_ rdp: RDPFile, password: String, client: String, timeout: TimeInterval) throws -> Int32 {
+    /// Nil if Windows didn't answer in time; FreeRDP is stopped then.
+    private func start(_ rdp: RDPFile, password: String, client: String, drive: String?, timeout: TimeInterval) throws -> Int32? {
         try FileManager.default.createDirectory(at: shareDirectory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let bundle = AppBundle(name: "macWinBoat")
@@ -109,7 +117,9 @@ public struct AppSession: Sendable {
         let p = Process()
         p.executableURL = bundle.executable
         p.arguments = rdp.sharedSessionArguments
-            + ["/drive:\(Self.shareName),\(shareDirectory.path)", "/from-stdin:force"]
+            + ["/drive:\(Self.shareName),\(shareDirectory.path)"]
+            + (drive.map { ["/drive:\(SharedFolder.shareName),\($0)"] } ?? [])
+            + ["/from-stdin:force"]
         // FreeRDP puts its FIFO here.
         p.environment = ProcessInfo.processInfo.environment.merging(["XDG_RUNTIME_DIR": runtimeDirectory.path]) { $1 }
         let stdin = Pipe()
@@ -127,6 +137,8 @@ public struct AppSession: Sendable {
             Thread.sleep(forTimeInterval: 0.2)
         }
         p.terminate()
-        throw VM.VMError.failed("Windows did not answer within \(Int(timeout)) seconds; see \(logFile.path)")
+        for _ in 0..<50 where p.isRunning { Thread.sleep(forTimeInterval: 0.1) }
+        if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+        return nil
     }
 }

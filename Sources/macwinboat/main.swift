@@ -7,6 +7,8 @@ usage: macwinboat <command> [options]
 commands:
   doctor                      Check this Mac for everything macWinBoat needs
   set-vm-dir PATH             Store the VM's disk and state in PATH (e.g. an external volume)
+  share-folder PATH|off       Let Windows apps use a Mac folder, as \\\\tsclient\\Mac. For your home
+                              folder, hidden items, Library and Applications are left out
   create --drivers PATH [--user NAME] [--edition pro|ltsc-eval]
                               Create the VM disk and answer ISO. PATH is a mounted virtio-win ISO
   answer-iso --drivers PATH [--edition pro|ltsc-eval]
@@ -134,6 +136,22 @@ case "set-vm-dir":
         fail("could not use \(url.path): \(error.localizedDescription)")
     }
     print("VM directory set to \(url.path)")
+
+case "share-folder":
+    guard let path = rest.first, rest.count == 1 else { fail("usage: macwinboat share-folder PATH|off") }
+    do {
+        var settings = Settings.load()
+        if path == "off" {
+            settings.sharedFolder = nil
+        } else {
+            let shared = SharedFolder(folder: URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true))
+            if let problem = shared.problem { fail("cannot share it: \(problem)") }
+            settings.sharedFolder = shared.folder.path
+        }
+        try settings.save()
+        print(settings.sharedFolder.map { "Windows apps can use \($0) as \\\\tsclient\\\(SharedFolder.shareName)" } ?? "No Mac folder is shared")
+        print("This takes effect the next time macWinBoat connects to Windows")
+    } catch { fail("\(error)") }
 
 case "qemu-args":
     let o = parseOptions(rest, flags: ["display"])

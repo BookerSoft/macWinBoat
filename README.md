@@ -27,6 +27,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and milestones.
 swift build
 .build/debug/macwinboat doctor        # check this Mac
 .build/debug/macwinboat sync-apps     # Mac launchers for the Windows apps
+.build/debug/macwinboat share-folder ~  # let Windows apps use your Mac files
 .build/debug/macwinboat menu-bar      # menu bar icon: status, start, shut down
 .build/debug/macwinboat qemu-args     # print the VM's QEMU command
 .build/debug/macwinboat rdp-file --user boat --program 'C:\Windows\System32\notepad.exe'

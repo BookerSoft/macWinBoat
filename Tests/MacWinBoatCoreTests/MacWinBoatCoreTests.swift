@@ -122,3 +122,41 @@ import Testing
         #expect(AppBundle(name: "a b").identifier != AppBundle(name: "ab").identifier)
     }
 }
+
+@Suite struct AppSessionTests {
+    let rdp = RDPFile(username: "boat", program: #"C:\Windows\System32\notepad.exe"#, name: "Notepad", arguments: #"C:\a b.txt"#)
+
+    @Test func sendsTheAppToAListeningFIFO() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let session = AppSession(runtimeDirectory: dir, logFile: dir.appendingPathComponent("log"))
+        let fifo = dir.appendingPathComponent("freerdp-rail-v1-test.fifo").path
+        #expect(mkfifo(fifo, 0o600) == 0)
+        #expect(session.connectFIFO() == nil) // a stale FIFO has no reader
+
+        let reader = Foundation.open(fifo, O_RDONLY | O_NONBLOCK)
+        defer { close(reader) }
+        #expect(try session.open(rdp, password: "x", client: "/usr/bin/false") == .joinedSession)
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        let count = read(reader, &buffer, buffer.count)
+        let json = try JSONSerialization.jsonObject(with: Data(buffer[0..<max(count, 0)])) as? [String: Any]
+        #expect(json?["program"] as? String == rdp.program)
+        #expect(json?["arguments"] as? String == rdp.arguments)
+        #expect(json?["flags"] as? Int == 0)
+    }
+
+    @Test func onlyNewLogLinesCountAsRefusals() throws {
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: log) }
+        try "RAIL exec error: old\n".write(to: log, atomically: true, encoding: .utf8)
+        let session = AppSession(logFile: log)
+        #expect(session.launchWasRefused(after: 0))
+        #expect(!session.launchWasRefused(after: session.logSize))
+    }
+
+    @Test func onlySharedSessionsUseTheCommandPipe() {
+        #expect(rdp.freeRDPArguments(sharedSession: true).contains { $0.hasPrefix("/app:") && $0.hasSuffix(",command-pipe") })
+        #expect(!rdp.freeRDPArguments.contains { $0.contains("command-pipe") })
+    }
+}

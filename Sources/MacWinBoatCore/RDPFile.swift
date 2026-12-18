@@ -50,9 +50,13 @@ public struct RDPFile: Sendable, Equatable {
     /// Arguments for FreeRDP 3 (`xfreerdp` / `sdl-freerdp`) to open the same app.
     /// The password is deliberately left out; FreeRDP prompts for it, or the
     /// caller passes it through `/from-stdin`.
-    public var freeRDPArguments: [String] {
+    public var freeRDPArguments: [String] { freeRDPArguments(sharedSession: false) }
+
+    /// With `sharedSession`, FreeRDP also accepts more apps through a FIFO.
+    public func freeRDPArguments(sharedSession: Bool) -> [String] {
         var appSpec = "program:\(program),name:\(name)"
         if let arguments { appSpec += ",cmd:\(arguments)" }
+        if sharedSession { appSpec += ",command-pipe" }
         return [
             "/v:\(host):\(port)",
             "/u:\(username)",

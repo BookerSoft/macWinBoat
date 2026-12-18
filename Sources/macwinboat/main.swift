@@ -18,8 +18,9 @@ commands:
   status                      Show whether the VM is running
   screenshot PATH             Save the VM's screen as a PNG
   sendkey KEY                 Press one key in the VM (QEMU key name, e.g. ret)
-  open 'C:\\path\\app.exe' [--name NAME]
-                              Open one Windows app as a Mac window (FreeRDP RemoteApp)
+  open 'C:\\path\\app.exe' [--name NAME] [--args ARGS]
+                              Open a Windows app as a Mac window. Apps share one connection,
+                              so several can be open at once
   qemu-args [--iso PATH] [--answer PATH] [--tpm SOCKET] [--cpus N] [--memory MiB] [--display]
                               Print the QEMU command for the Windows VM
   rdp-file --user NAME --program 'C:\\path\\app.exe' [--name NAME] [--args ARGS]
@@ -175,20 +176,10 @@ case "open":
     do {
         let creds = try VM().loadCredentials()
         let rdp = RDPFile(username: creds.username, program: program,
-                          name: o["name"] ?? defaultAppName(program))
+                          name: o["name"] ?? defaultAppName(program), arguments: o["args"])
         guard let client = Doctor().freeRDPClient else { fail("FreeRDP not found; run `brew install freerdp`") }
-        let bundle = AppBundle(name: rdp.name)
-        try bundle.write(client: client)
-        let p = Process()
-        p.executableURL = bundle.executable
-        p.arguments = rdp.freeRDPArguments + ["/from-stdin:force"]
-        let stdin = Pipe()
-        p.standardInput = stdin
-        try p.run()
-        stdin.fileHandleForWriting.write(Data((creds.password + "\n").utf8))
-        try stdin.fileHandleForWriting.close()
-        p.waitUntilExit()
-        exit(p.terminationStatus)
+        let outcome = try AppSession().open(rdp, password: creds.password, client: client)
+        print(outcome == .joinedSession ? "Opened \(rdp.name) in the running session" : "Connected to Windows and opened \(rdp.name)")
     } catch { fail("\(error)") }
 
 case "-h", "--help", "help":

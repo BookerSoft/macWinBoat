@@ -33,8 +33,13 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
 3. **Guest agent** (inside Windows). Small HTTP service on localhost that
    lists installed apps with their icons, reports health, and can launch
    things. Equivalent to WinBoat's guest server.
-4. **App launcher** (`MacWinBoatCore.RDPFile` + FreeRDP). Opens one RemoteApp
-   session per app so it shows up as a normal macOS window.
+4. **App launcher** (`MacWinBoatCore.AppSession` + FreeRDP). Desktop Windows
+   allows one active session, so a second RDP connection disconnects the
+   first. All apps therefore share one connection: the first `open` starts
+   FreeRDP with `/app:...,command-pipe`, and later ones are sent to its FIFO
+   as JSON. Each app still gets its own Mac window. Because it is one Mac
+   process, macOS shows one name ("macWinBoat") for all of them in the Dock
+   and menu bar. Windows blocks launches while an administrator prompt is up.
 5. **Mac integration** (later). Menu bar app, generated `.app` shims so
    Windows apps appear in Launchpad, Spotlight and the Dock, shared folder
    (`~/` mounted in Windows), clipboard and audio.

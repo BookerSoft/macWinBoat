@@ -56,7 +56,9 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    Windows a Mac folder as `\\tsclient\Mac`; nothing is shared by default. The
    home folder isn't shared directly: Windows gets a read-only folder of links
    to its visible items, without hidden files, links, Library, Applications or
-   the folder with the VM. Inside those items Windows can read, change and
+   the folder with the VM. What Windows does at the top level is redirected to the
+   home folder itself (`HomeShare.c`, inside FreeRDP), which refuses any name
+   that exists there without a link. Inside those items Windows can read, change and
    delete, and links or hidden files deeper down are reachable.
 8. **Dock icons** (`DockBridge`, `DockApp`). One FreeRDP process owns every
    window, and macOS gives a process one Dock icon. So FreeRDP is hidden from

@@ -5,7 +5,8 @@ import Foundation
 /// The home folder also holds SSH keys, browser profiles and app data. So it
 /// isn't shared itself: Windows gets a folder of links to the visible items in
 /// it. That folder is read-only, because a file created next to the links
-/// would not end up in the home folder.
+/// would not end up in the home folder. HomeShare.c, inside FreeRDP, redirects
+/// what Windows does at that level to the home folder itself.
 public struct SharedFolder: Sendable {
     public static let shareName = "Mac"
 

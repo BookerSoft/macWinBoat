@@ -34,7 +34,8 @@ public struct AppSession: Sendable {
         defer { close(lock) }
 
         // Also while a session runs, so that new items in the home folder show up.
-        let drive = try SharedFolder.chosen?.prepare()
+        let shared = SharedFolder.chosen
+        let drive = try shared?.prepare()
 
         let outcome: Outcome
         let fifo: Int32
@@ -43,8 +44,8 @@ public struct AppSession: Sendable {
         } else {
             // Connecting takes seconds, but once it hung right after signing in.
             // A fresh connection gets past that, so try twice.
-            fifo = try start(rdp, password: password, client: client, drive: drive, timeout: timeout)
-                ?? start(rdp, password: password, client: client, drive: drive, timeout: timeout)
+            fifo = try start(rdp, password: password, client: client, shared: shared, drive: drive, timeout: timeout)
+                ?? start(rdp, password: password, client: client, shared: shared, drive: drive, timeout: timeout)
                 ?? { throw VM.VMError.failed("Windows did not answer; see \(logFile.path)") }()
             outcome = .startedSession
         }
@@ -105,7 +106,7 @@ public struct AppSession: Sendable {
     }
 
     /// Nil if Windows didn't answer in time; FreeRDP is stopped then.
-    private func start(_ rdp: RDPFile, password: String, client: String, drive: String?, timeout: TimeInterval) throws -> Int32? {
+    private func start(_ rdp: RDPFile, password: String, client: String, shared: SharedFolder?, drive: String?, timeout: TimeInterval) throws -> Int32? {
         try FileManager.default.createDirectory(at: shareDirectory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         // With DockBridge each Windows app has its own Dock icon, so the client has none.
@@ -128,6 +129,10 @@ public struct AppSession: Sendable {
         if bridge != nil {
             environment["DYLD_INSERT_LIBRARIES"] = bundle.library.path
             environment["SDL_MAC_BACKGROUND_APP"] = "1"
+            if let shared, shared.isHome {
+                environment["MWB_LINKS"] = shared.links.path
+                environment["MWB_HOME"] = shared.home.path
+            }
             environment["MWB_HELPER"] = Launchers().helper.executable.path
             environment["MWB_DOCK_DIRS"] = [Paths.launchersDirectory, DockBridge.extraAppsDirectory].map(\.path).joined(separator: ":")
         }

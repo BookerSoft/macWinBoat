@@ -13,7 +13,7 @@ public enum DockBridge {
     static let libraryName = "libDockBridge.dylib"
 
     /// How a program is named in notifications.
-    public static func key(forProgram program: String) -> String { program.lowercased() }
+    public static func key(forProgram program: String, appID: String?) -> String { (appID ?? program).lowercased() }
 
     /// Dock apps for programs that aren't in the Start Menu.
     public static var extraAppsDirectory: URL { Paths.appSupport.appendingPathComponent("dock", isDirectory: true) }
@@ -31,9 +31,16 @@ public enum DockBridge {
     /// Makes a Dock app for a program without a launcher and returns it.
     public static func makeApp(program: String, icon: URL?, tool: String) throws -> URL {
         let file = program.split(separator: "\\").last.map(String.init) ?? program
-        let name = (file as NSString).deletingPathExtension
+        var name = (file as NSString).deletingPathExtension
+        var info = [Launchers.programKey: program]
+        if !program.contains("\\"), let bang = program.firstIndex(of: "!") {
+            // A packaged app, "publisher.name_hash!app", is opened by its id.
+            name = program[..<bang].split(separator: "_").first?.split(separator: ".").last.map(String.init) ?? program
+            info = [Launchers.programKey: #"C:\Windows\explorer.exe"#, Launchers.argumentsKey: #"shell:AppsFolder\"# + program,
+                    Launchers.appIDKey: program]
+        }
         let app = AppBundle(name: name.prefix(1).uppercased() + name.dropFirst(), directory: extraAppsDirectory,
-                            extraInfo: [Launchers.programKey: program],
+                            extraInfo: info,
                             identifier: AppBundle(name: "dock " + program).identifier)
         try app.write(executable: tool, icon: icon.flatMap(Launchers.icns(fromPNG:)))
         return app.url

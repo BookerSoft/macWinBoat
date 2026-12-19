@@ -68,6 +68,9 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    closes windows when a launcher asks. Programs without a launcher get a Dock
    app in `~/Library/Application Support/macWinBoat/dock`. It is built against
    Homebrew's FreeRDP 3 headers, so rebuild after a FreeRDP upgrade.
+   Packaged apps (Settings, Windows Security) have no Start Menu shortcut and
+   share one frame program, so they are listed with `Get-StartApps`, opened
+   through `shell:AppsFolder` and matched to their windows by app id.
 9. **Setup window** (`SetupModel`, `SetupView`, `SetupMedia`). Runs in the menu
    bar app. It reads the edition and processor type from the disc image, checks
    the driver download against a fixed checksum, and follows the installer

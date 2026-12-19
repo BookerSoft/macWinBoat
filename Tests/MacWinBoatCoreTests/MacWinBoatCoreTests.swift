@@ -376,3 +376,12 @@ import Testing
         #expect(!vm.exists)
     }
 }
+
+@Suite struct PackagedAppTests {
+    @Test func windowsAreMatchedByAppID() throws {
+        let json = #"{"apps":[{"name":"Windows Settings","program":"C:\\Windows\\explorer.exe","arguments":"shell:AppsFolder\\p!a","icon":null,"appID":"P!A"}]}"#
+        let app = try #require(try AppScan.parse(Data(json.utf8)).first)
+        #expect(DockBridge.key(forProgram: app.program, appID: app.appID) == "p!a")
+        #expect(DockBridge.key(forProgram: app.program, appID: nil) == #"c:\windows\explorer.exe"#)
+    }
+}

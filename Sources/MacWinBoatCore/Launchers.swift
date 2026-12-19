@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 public struct Launchers: Sendable {
     public static let programKey = "MWBProgram"
     public static let argumentsKey = "MWBArguments"
+    /// Set for apps whose windows Windows names by app id; see `WindowsApp.appID`.
+    public static let appIDKey = "MWBAppID"
 
     /// Marks the bundle that shows the menu bar icon.
     public static let menuBarKey = "MWBMenuBar"
@@ -43,6 +45,7 @@ public struct Launchers: Sendable {
         for app in apps {
             var info = [Self.programKey: app.program]
             if !app.arguments.isEmpty { info[Self.argumentsKey] = app.arguments }
+            if let id = app.appID { info[Self.appIDKey] = id }
             let base = AppBundle(name: app.name, directory: directory, extraInfo: info)
             // Two Start Menu entries may share a name; the first one keeps it.
             if written.contains(where: { $0.url.path.lowercased() == base.url.path.lowercased() }) { continue }

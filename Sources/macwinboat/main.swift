@@ -117,7 +117,8 @@ if let program = Bundle.main.object(forInfoDictionaryKey: Launchers.programKey) 
     showErrorsInAlert = true
     let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? defaultAppName(program)
     let arguments = Bundle.main.object(forInfoDictionaryKey: Launchers.argumentsKey) as? String
-    DockApp.run(program: program, attached: CommandLine.arguments.contains("--attach")) {
+    let appID = Bundle.main.object(forInfoDictionaryKey: Launchers.appIDKey) as? String
+    DockApp.run(program: program, appID: appID, attached: CommandLine.arguments.contains("--attach")) {
         let launchers = Launchers()
         guard FileManager.default.fileExists(atPath: launchers.helper.url.path) else {
             throw VM.VMError.missing("the macWinBoat helper; run `macwinboat sync-apps` again")

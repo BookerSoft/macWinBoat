@@ -96,6 +96,20 @@ static void matchWindows(void)
 			break;
 		}
 	}
+
+	// Some packaged apps, such as Windows Security, never send a title. Pair an
+	// untitled window with such an app, but only if there is just one of each.
+	NSMutableArray<MWBWindow*>* untitled = [NSMutableArray array];
+	for (MWBWindow* w in windows.allValues)
+		if (!w.remoteId && isOpen(w.window) && w.window.title.length == 0 && w.window.frame.size.width >= 200 &&
+		    w.window.frame.size.height >= 200)
+			[untitled addObject:w];
+	NSMutableArray<NSNumber*>* nameless = [NSMutableArray array];
+	for (NSNumber* remote in programs)
+		if (![taken containsObject:remote] && titles[remote].length == 0 && [programs[remote] containsString:@"!"])
+			[nameless addObject:remote];
+	if (untitled.count == 1 && nameless.count == 1)
+		untitled[0].remoteId = nameless[0].unsignedIntValue;
 }
 
 static NSDictionary<NSString*, NSNumber*>* openApps(void)
@@ -131,7 +145,7 @@ static NSURL* dockAppFor(NSString* program, BOOL* running)
 			NSDictionary* info = [NSDictionary
 			    dictionaryWithContentsOfURL:[url URLByAppendingPathComponent:@"Contents/Info.plist"]
 			                          error:nil];
-			NSString* own = info[@"MWBProgram"];
+			NSString* own = info[@"MWBAppID"] ?: info[@"MWBProgram"];
 			if (![own isKindOfClass:NSString.class] || ![own.lowercaseString isEqualToString:program])
 				continue;
 			BOOL isRunning = [NSRunningApplication
@@ -337,13 +351,23 @@ static BOOL windowDelete(rdpContext* context, const WINDOW_ORDER_INFO* order)
 	return nextDelete(context, order);
 }
 
-static UINT appId(RailClientContext* rail, const RAIL_GET_APPID_RESP_EX* response)
+static NSString* lowercase(const WCHAR* text, size_t size)
 {
 	NSUInteger length = 0;
-	while (length < ARRAYSIZE(response->processImageName) && response->processImageName[length])
+	while (length < size && text[length])
 		length++;
-	NSString* program =
-	    [NSString stringWithCharacters:(const unichar*)response->processImageName length:length].lowercaseString;
+	return [NSString stringWithCharacters:(const unichar*)text length:length].lowercaseString;
+}
+
+static UINT appId(RailClientContext* rail, const RAIL_GET_APPID_RESP_EX* response)
+{
+	NSString* program = lowercase(response->processImageName, ARRAYSIZE(response->processImageName));
+	NSString* app = lowercase(response->applicationID, ARRAYSIZE(response->applicationID));
+	// Packaged apps share one frame program, and Control Panel is part of File
+	// Explorer, so these go by their app id. Such ids are "package!app".
+	if (([program hasSuffix:@"\\applicationframehost.exe"] && [app containsString:@"!"]) ||
+	    [app isEqualToString:@"microsoft.windows.controlpanel"])
+		program = app;
 	// In a RemoteApp session this process shows the File Explorer windows.
 	if ([program hasSuffix:@"\\shellappruntime.exe"])
 		program = @"c:\\windows\\explorer.exe";

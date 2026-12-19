@@ -19,17 +19,17 @@ final class DockApp: NSObject, NSApplicationDelegate {
     private var giveUp: DispatchWorkItem?
 
     /// - Parameter attached: started for windows that are already open.
-    static func run(program: String, attached: Bool, launch: @escaping () throws -> Process) -> Never {
+    static func run(program: String, appID: String?, attached: Bool, launch: @escaping () throws -> Process) -> Never {
         let app = NSApplication.shared
-        let delegate = DockApp(program: program, attached: attached, launch: launch)
+        let delegate = DockApp(program: program, appID: appID, attached: attached, launch: launch)
         app.delegate = delegate
         app.setActivationPolicy(.regular)
         withExtendedLifetime(delegate) { app.run() }
         exit(0)
     }
 
-    private init(program: String, attached: Bool, launch: @escaping () throws -> Process) {
-        self.program = DockBridge.key(forProgram: program)
+    private init(program: String, appID: String?, attached: Bool, launch: @escaping () throws -> Process) {
+        self.program = DockBridge.key(forProgram: program, appID: appID)
         self.attached = attached
         self.launch = launch
     }

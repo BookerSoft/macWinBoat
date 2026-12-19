@@ -7,6 +7,9 @@ public struct WindowsApp: Codable, Sendable, Equatable {
     public var arguments: String
     /// PNG file name in the shared folder, if Windows had an icon.
     public var icon: String?
+    /// How Windows names the app's windows, when its program doesn't tell:
+    /// packaged apps such as Settings all run inside the same program.
+    public var appID: String? = nil
 }
 
 /// Asks Windows for its Start Menu programs and icons. A PowerShell script
@@ -65,6 +68,32 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 public static class MWBIcon {
+    [StructLayout(LayoutKind.Sequential)] struct Size { public int cx, cy; }
+    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItemImageFactory { void GetImage(Size size, int flags, out IntPtr bitmap); }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(string path, IntPtr context, [MarshalAs(UnmanagedType.LPStruct)] Guid id,
+                                                   [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory item);
+    [DllImport("gdi32.dll")]
+    static extern bool DeleteObject(IntPtr handle);
+    // For packaged apps, whose icon isn't inside a program file.
+    public static bool SaveApp(string appId, string png) {
+        IShellItemImageFactory item;
+        SHCreateItemFromParsingName("shell:AppsFolder\\" + appId, IntPtr.Zero, typeof(IShellItemImageFactory).GUID, out item);
+        IntPtr handle;
+        item.GetImage(new Size { cx = 256, cy = 256 }, 4 /* icon only */, out handle);
+        try {
+            using (var opaque = Image.FromHbitmap(handle)) {
+                // FromHbitmap keeps the transparency bytes but ignores them.
+                var data = opaque.LockBits(new Rectangle(Point.Empty, opaque.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                try {
+                    using (var bitmap = new Bitmap(data.Width, data.Height, data.Stride, PixelFormat.Format32bppPArgb, data.Scan0))
+                        bitmap.Save(png, ImageFormat.Png);
+                } finally { opaque.UnlockBits(data); }
+            }
+            return true;
+        } finally { DeleteObject(handle); }
+    }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern uint PrivateExtractIconsW(string file, int index, int cx, int cy, IntPtr[] icons, uint[] ids, uint count, uint flags);
     [DllImport("user32.dll")]
@@ -84,18 +113,31 @@ public static class MWBIcon {
 '@
     $shell = New-Object -ComObject WScript.Shell
     $found = [ordered]@{}
-    function Add-App($name, $program, $arguments, $iconFile, $iconIndex) {
+    function Add-App($name, $program, $arguments, $iconFile, $iconIndex, $appID) {
         $key = "$program|$arguments".ToLowerInvariant()
         if ($found.Contains($key)) { return }
         $icon = "icon-$($found.Count).png"
         $saved = $false
+        if ($appID -like '*!*') {
+            # The app's own large icon, drawn without a colored tile.
+            try {
+                $family, $id = $appID -split '!', 2
+                $package = Get-AppxPackage | Where-Object PackageFamilyName -eq $family | Select-Object -First 1
+                $manifest = [xml](Get-Content -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml') -Raw)
+                $entry = @($manifest.Package.Applications.Application) | Where-Object Id -eq $id
+                $logo = Join-Path $package.InstallLocation $entry.VisualElements.Square44x44Logo
+                Copy-Item -LiteralPath ($logo -replace '\.png$', '.targetsize-256_altform-unplated.png') -Destination (Join-Path $out $icon)
+                $saved = $true
+            } catch { }
+        }
+        if ($appID -and -not $saved) { try { $saved = [MWBIcon]::SaveApp($appID, (Join-Path $out $icon)) } catch { } }
         foreach ($try in @(@($iconFile, $iconIndex), @($program, 0))) {
             if ($saved -or -not $try[0]) { continue }
             try { $saved = [MWBIcon]::Save($try[0], $try[1], (Join-Path $out $icon)) } catch { }
         }
         $found[$key] = [ordered]@{
             name = $name; program = $program; arguments = $arguments
-            icon = $(if ($saved) { $icon } else { $null })
+            icon = $(if ($saved) { $icon } else { $null }); appID = $appID
         }
     }
 
@@ -112,6 +154,13 @@ public static class MWBIcon {
             $iconFile = [Environment]::ExpandEnvironmentVariables($Matches[1]); $iconIndex = [int]$Matches[2]
         }
         Add-App $link.BaseName $target $shortcut.Arguments $iconFile $iconIndex
+    }
+    Add-App 'Control Panel' "$env:windir\System32\control.exe" '' $null 0 'Microsoft.Windows.ControlPanel'
+    # Packaged apps have no shortcut; their id is "package!app".
+    foreach ($app in Get-StartApps | Where-Object { $_.AppID -match '^[^\\{]+![^\\]+$' } | Sort-Object Name) {
+        # The Mac has a Settings app of its own.
+        $name = $(if ($app.AppID -like 'windows.immersivecontrolpanel_*') { 'Windows Settings' } else { $app.Name })
+        Add-App $name "$env:windir\explorer.exe" "shell:AppsFolder\$($app.AppID)" $null 0 $app.AppID
     }
     $result = @{ apps = @($found.Values) }
 } catch {

@@ -75,7 +75,10 @@ public struct QEMUConfig: Sendable, Equatable {
             "-device", "usb-tablet,bus=xhci.0",
             // Boot disk. NVMe works with Windows' in-box drivers, so the
             // installer sees it without loading virtio drivers first.
-            "-drive", "if=none,id=disk0,format=qcow2,file=\(diskImage),discard=unmap",
+            // Trim is ignored: QEMU 11.0.0 crashed in its NVMe trim code
+            // (nvme_dsm_md_cb) while the Mac's disk was busy. Ignored requests
+            // finish at once. The price is that the image never shrinks.
+            "-drive", "if=none,id=disk0,format=qcow2,file=\(diskImage),discard=ignore",
             "-device", "nvme,drive=disk0,serial=macwinboat0,bootindex=0",
             "-netdev", "user,id=net0,"
                 + "hostfwd=tcp:127.0.0.1:\(rdpHostPort)-:3389,"

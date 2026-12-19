@@ -21,10 +21,25 @@ Windows 11 on Arm runs headless in QEMU with Apple's Hypervisor.framework,
 and each Windows app is shown as its own Mac window through RDP RemoteApp.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and milestones.
 
-## Try it
+## Set it up
+
+You need an Apple silicon Mac, [Homebrew](https://brew.sh), Xcode's command line
+tools and about 64 GB of free space.
 
 ```bash
+brew install freerdp
 swift build
+.build/debug/macwinboat setup
+```
+
+`setup` opens a window that installs the other requirements, asks where Windows
+should live and which disc to use, installs Windows by itself and adds its apps
+to your Mac. It also puts a sailboat in the menu bar that starts and shuts down
+Windows. If Windows is already installed, setup keeps it.
+
+## Other commands
+
+```bash
 .build/debug/macwinboat doctor        # check this Mac
 .build/debug/macwinboat sync-apps     # Mac launchers for the Windows apps
 .build/debug/macwinboat share-folder ~  # let Windows apps use your Mac files

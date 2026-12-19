@@ -68,6 +68,11 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    closes windows when a launcher asks. Programs without a launcher get a Dock
    app in `~/Library/Application Support/macWinBoat/dock`. It is built against
    Homebrew's FreeRDP 3 headers, so rebuild after a FreeRDP upgrade.
+9. **Setup window** (`SetupModel`, `SetupView`, `SetupMedia`). Runs in the menu
+   bar app. It reads the edition and processor type from the disc image, checks
+   the driver download against a fixed checksum, and follows the installer
+   through screenshots. A file named `installing` marks an unfinished install,
+   so setup can resume it or, only then, delete it and start over.
 
 ## Milestones
 

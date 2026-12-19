@@ -64,7 +64,21 @@ public struct Doctor {
         return checks
     }
 
-    func diskCheck() -> Check {
+    /// Whether setup can go ahead, and the Homebrew packages that are missing.
+    public var missingPackages: [String] {
+        var missing: [String] = []
+        if which("qemu-system-aarch64").flatMap(Paths.firmwareCode(forQEMUAt:)) == nil { missing.append("qemu") }
+        if which("swtpm") == nil { missing.append("swtpm") }
+        if freeRDPClient == nil { missing.append("freerdp") }
+        return missing
+    }
+
+    public var homebrew: String? { which("brew") }
+
+    /// Free space on the volume of the VM directory.
+    public var freeBytes: Int64 { storage.free }
+
+    private var storage: (free: Int64, removable: Bool) {
         // Measure the nearest existing ancestor of the VM directory.
         var url = vmDirectory
         while !FileManager.default.fileExists(atPath: url.path), url.path != "/" {
@@ -77,10 +91,15 @@ public struct Doctor {
         // The "important usage" figure is only reported for the boot volume.
         let free = values?.volumeAvailableCapacityForImportantUsage
             ?? values?.volumeAvailableCapacity.map(Int64.init) ?? 0
+        return (free, values?.volumeIsRemovable == true || values?.volumeIsEjectable == true)
+    }
+
+    func diskCheck() -> Check {
+        let (free, removable) = storage
         let gb = Double(free) / 1_073_741_824
         var detail = String(format: "%.0f GB free at %@ (64 GB recommended)", gb, vmDirectory.path)
         var status: Status = free >= Self.recommendedFreeBytes ? .ok : .warn
-        if values?.volumeIsRemovable == true || values?.volumeIsEjectable == true {
+        if removable {
             detail += ". This is a removable volume: keep it mounted while the VM runs"
             if status == .ok { status = .warn }
         }

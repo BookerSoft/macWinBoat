@@ -304,3 +304,75 @@ import Testing
         #expect(Launchers.menuBarApp.infoPlist["LSUIElement"] as? Bool == true)
     }
 }
+
+@Suite struct SetupMediaTests {
+    typealias Image = WIM.Image
+
+    /// A file with just the parts of a WIM that are read.
+    func wim(_ xml: String, cutOff: Int = 0) throws -> URL {
+        let listing = Data([0xFF, 0xFE]) + xml.data(using: .utf16LittleEndian)!
+        func bytes(_ n: Int) -> Data { withUnsafeBytes(of: UInt64(n).littleEndian) { Data($0) } }
+        var file = Data("MSWIM\0\0\0".utf8) + Data(count: 64)
+        file += bytes(listing.count | 2 << 56) + bytes(300) + Data(count: 300 - 88) + listing
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try file.dropLast(cutOff).write(to: url)
+        return url
+    }
+
+    @Test func readsTheImagesOnADisc() throws {
+        let url = try wim("<WIM><IMAGE INDEX=\"1\"><WINDOWS><ARCH>12</ARCH><EDITIONID>Professional</EDITIONID></WINDOWS><NAME>Windows 11 Pro</NAME></IMAGE></WIM>")
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(try WIM.images(in: url) == [Image(name: "Windows 11 Pro", editionID: "Professional", architecture: 12)])
+    }
+
+    @Test func noticesAnUnfinishedDownload() throws {
+        let url = try wim("<WIM><IMAGE INDEX=\"1\"></IMAGE></WIM>", cutOff: 10)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(throws: VM.VMError.self) { try WIM.images(in: url) }
+    }
+
+    @Test func picksAnInstallableEdition() throws {
+        let home = Image(name: "Windows 11 Home", editionID: "Core", architecture: 12)
+        let pro = Image(name: "Windows 11 Pro", editionID: "Professional", architecture: 12)
+        let ltsc = Image(name: "LTSC Evaluation", editionID: "IoTEnterpriseSEval", architecture: 12)
+        let intel = Image(name: "Windows 11 Pro", editionID: "Professional", architecture: 9)
+        #expect(try WindowsISO.choose(from: [home, pro]).edition == .pro)
+        #expect(try WindowsISO.choose(from: [ltsc]).edition == .ltscEval)
+        #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [home]) }
+        #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [intel]) }
+    }
+
+    @Test func picksAFolderForTheVM() {
+        let drive = URL(fileURLWithPath: "/tmp/drive", isDirectory: true)
+        #expect(SetupLocation.vmFolder(in: drive).path == "/tmp/drive/macWinBoat")
+        #expect(SetupLocation.vmFolder(in: SetupLocation.vmFolder(in: drive)).path == "/tmp/drive/macWinBoat")
+        #expect(SetupLocation.problem(with: FileManager.default.homeDirectoryForCurrentUser) == nil)
+        #expect(SetupLocation.problem(with: URL(fileURLWithPath: "/System/macWinBoat")) != nil)
+        #expect(SetupLocation.problem(with: URL(fileURLWithPath: "/tmp/" + String(repeating: "x", count: 100))) != nil)
+    }
+}
+
+@Suite struct StartOverTests {
+    @Test func onlyDeletesAnUnfinishedInstall() throws {
+        let fm = FileManager.default
+        let vm = VM(directory: fm.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        try fm.createDirectory(at: vm.directory, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: vm.directory) }
+        try Data("disk".utf8).write(to: vm.diskImage)
+        #expect(throws: VM.VMError.self) { try vm.discardUnfinishedInstall() }
+        #expect(vm.exists)
+        try Data().write(to: vm.installMarker)
+        try vm.discardUnfinishedInstall()
+        #expect(!vm.exists && !vm.isInstalling)
+    }
+
+    @Test func aFailedCreateLeavesNoDisk() {
+        let vm = VM(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: vm.directory) }
+        let template = URL(fileURLWithPath: VM.firmwareCode).deletingLastPathComponent().appendingPathComponent("edk2-arm-vars.fd")
+        #expect(throws: (any Error).self) {
+            try vm.create(username: "boat", edition: .pro, driversSource: vm.directory, firmwareVarsTemplate: template.path)
+        }
+        #expect(!vm.exists)
+    }
+}

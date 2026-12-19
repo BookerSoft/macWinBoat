@@ -9,6 +9,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tracker = WindowsStateTracker()
     private var updatingApps = false
     private var stopAsked: Date?
+    private let setup = SetupWindow()
 
     static func run() -> Never {
         let app = NSApplication.shared
@@ -25,7 +26,17 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         showState()
         Task { await poll() }
+        // A drive that isn't connected is no reason to set up Windows again.
+        let neverSetUp = Settings.load().vmDirectory == nil && !VM().exists
+        if neverSetUp || CommandLine.arguments.contains("--setup") { setup.show() }
     }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if VM().isInstalling || !VM().exists { setup.show() }
+        return false
+    }
+
+    @objc private func openSetup() { setup.show() }
 
     // MARK: State
 
@@ -89,6 +100,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         add(updatingApps ? "Updating App List…" : "Update App List",
             updatingApps || tracker.state != .running ? nil : #selector(updateApps))
+        add("Set Up Windows…", #selector(openSetup))
         add("Quit Menu", #selector(quit)).toolTip = "Windows keeps running"
     }
 

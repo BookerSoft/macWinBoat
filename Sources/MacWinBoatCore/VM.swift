@@ -66,9 +66,42 @@ public struct VM: Sendable {
         try fm.copyItem(atPath: firmwareVarsTemplate, toPath: efiVars.path)
         try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: efiVars.path)
 
+        // A half-made VM would look like an installed one.
+        var complete = false
+        defer { if !complete { try? fm.removeItem(at: diskImage) } }
         try run(qemuImg, ["create", "-q", "-f", "qcow2", diskImage.path, "\(diskSizeGB)G"])
 
         try writeAnswerISO(credentials: creds, edition: edition, driversSource: driversSource)
+        complete = true
+    }
+
+    /// Exists from the start of an installation until Windows has been reached
+    /// for the first time, so that setup can pick up where it was.
+    public var installMarker: URL { file("installing") }
+    public var isInstalling: Bool { FileManager.default.fileExists(atPath: installMarker.path) }
+
+    /// Deletes an installation that never finished, so that it can start over.
+    /// Refuses when there is no installation marker: then it is someone's Windows.
+    public func discardUnfinishedInstall() throws {
+        guard isInstalling else { throw VMError.failed("Windows is already installed here; it was not deleted") }
+        try stop(force: true)
+        for _ in 0..<100 where isRunning { Thread.sleep(forTimeInterval: 0.1) }
+        guard !isRunning else { throw VMError.failed("the installer could not be stopped") }
+        if exists { try FileManager.default.removeItem(at: diskImage) }
+        try FileManager.default.removeItem(at: installMarker)
+    }
+
+    /// Boots the Windows installer, which runs by itself and powers the VM off.
+    public func startInstaller(iso: String, headless: Bool = true) throws {
+        try start(installISO: iso, firmwareCode: Self.firmwareCode, headless: headless)
+        // The disc waits a few seconds for "Press any key to boot from CD or
+        // DVD". Keep this window short: later, Setup's focused button is
+        // Cancel, and an Enter there would abort the install.
+        let qmp = try qmp()
+        for _ in 0..<10 {
+            try? qmp.sendKey("ret")
+            Thread.sleep(forTimeInterval: 1)
+        }
     }
 
     /// Answer ISO: autounattend.xml, a marker file, and Arm64 drivers.

@@ -5,6 +5,7 @@ let usage = """
 usage: macwinboat <command> [options]
 
 commands:
+  setup                       Open the setup window: install Windows step by step
   doctor                      Check this Mac for everything macWinBoat needs
   set-vm-dir PATH             Store the VM's disk and state in PATH (e.g. an external volume)
   share-folder PATH|off       Let Windows apps use a Mac folder, as \\\\tsclient\\Mac. For your home
@@ -91,6 +92,21 @@ func syncApps() throws -> (written: [String], removed: [String]) {
     return try AppScan().run(credentials: creds, client: freeRDPClient()) { apps, icons in
         try Launchers().sync(apps, icons: icons, tool: tool)
     }
+}
+
+/// Installs the menu bar app and starts it, replacing a running copy.
+@MainActor func installMenuBar(arguments: [String] = []) throws -> URL {
+    let app = Launchers.menuBarApp
+    // `open` would just keep an old version that is still running.
+    let old = NSRunningApplication.runningApplications(withBundleIdentifier: app.identifier)
+    old.forEach { $0.terminate() }
+    for _ in 0..<50 where old.contains(where: { !$0.isTerminated }) {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
+    // It carries DockBridge because it also refreshes the helper and launchers.
+    try app.write(executable: Bundle.main.executablePath ?? CommandLine.arguments[0], library: DockBridge.library)
+    try VM().run("/usr/bin/open", (arguments.isEmpty ? ["-g"] : []) + [app.url.path] + (arguments.isEmpty ? [] : ["--args"] + arguments))
+    return app.url
 }
 
 if Bundle.main.object(forInfoDictionaryKey: Launchers.menuBarKey) != nil { MenuBar.run() }
@@ -212,18 +228,13 @@ case "install", "start":
     if command == "install", iso == nil { fail("--iso is required") }
     let vm = VM()
     do {
-        try vm.start(installISO: iso, firmwareCode: VM.firmwareCode, headless: o["display"] == nil)
-        print("VM started (pid file \(vm.qemuPidFile.path))")
-        if command == "install" {
-            // The Windows ISO waits a few seconds for "Press any key to boot from
-            // CD or DVD". Keep this window short: later, Setup's focused button
-            // is Cancel, and an Enter there would abort the install.
-            let qmp = try vm.qmp()
-            for _ in 0..<10 {
-                try? qmp.sendKey("ret")
-                Thread.sleep(forTimeInterval: 1)
-            }
+        let headless = o["display"] == nil
+        if let iso, command == "install" {
+            try vm.startInstaller(iso: iso, headless: headless)
             print("Installer started. Setup is unattended and powers the VM off when it finishes.")
+        } else {
+            try vm.start(installISO: iso, firmwareCode: VM.firmwareCode, headless: headless)
+            print("VM started (pid file \(vm.qemuPidFile.path))")
         }
     } catch { fail("\(error)") }
 
@@ -267,19 +278,8 @@ case "dock-app":
         try VM().run("/usr/bin/open", ["-g", app.path, "--args", "--attach"])
     } catch { fail("\(error)") }
 
-case "menu-bar":
-    do {
-        let app = Launchers.menuBarApp
-        // Replace a running copy, or `open` would just keep the old version.
-        let old = NSRunningApplication.runningApplications(withBundleIdentifier: app.identifier)
-        old.forEach { $0.terminate() }
-        for _ in 0..<50 where old.contains(where: { !$0.isTerminated }) {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        }
-        try app.write(executable: Bundle.main.executablePath ?? CommandLine.arguments[0])
-        try VM().run("/usr/bin/open", ["-g", app.url.path])
-        print("Started \(app.url.path)")
-    } catch { fail("\(error)") }
+case "menu-bar", "setup":
+    do { print("Started \(try installMenuBar(arguments: command == "setup" ? ["--setup"] : []).path)") } catch { fail("\(error)") }
 
 case "sync-apps":
     do {

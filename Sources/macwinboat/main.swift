@@ -95,19 +95,22 @@ func syncApps() throws -> (written: [String], removed: [String]) {
 
 if Bundle.main.object(forInfoDictionaryKey: Launchers.menuBarKey) != nil { MenuBar.run() }
 
-// Inside a launcher app: hand over to the helper and quit.
+// Inside a launcher app: open the Windows program through the helper, then stay
+// in the Dock as that program's icon.
 if let program = Bundle.main.object(forInfoDictionaryKey: Launchers.programKey) as? String {
     showErrorsInAlert = true
     let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? defaultAppName(program)
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    p.arguments = Launchers().openArguments(
-        program: program, name: name,
-        arguments: Bundle.main.object(forInfoDictionaryKey: Launchers.argumentsKey) as? String)
-    do { try p.run() } catch { fail("\(error)") }
-    p.waitUntilExit()
-    if p.terminationStatus != 0 { fail("The macWinBoat helper is missing. Run `macwinboat sync-apps` again.") }
-    exit(0)
+    let arguments = Bundle.main.object(forInfoDictionaryKey: Launchers.argumentsKey) as? String
+    DockApp.run(program: program, attached: CommandLine.arguments.contains("--attach")) {
+        let launchers = Launchers()
+        guard FileManager.default.fileExists(atPath: launchers.helper.url.path) else {
+            throw VM.VMError.missing("the macWinBoat helper; run `macwinboat sync-apps` again")
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = launchers.openArguments(program: program, name: name, arguments: arguments)
+        return p
+    }
 }
 
 let firmwareVarsTemplate = URL(fileURLWithPath: VM.firmwareCode)
@@ -252,6 +255,16 @@ case "open":
         try ensureWindowsIsRunning(vm)
         let outcome = try AppSession().open(rdp, password: creds.password, client: freeRDPClient())
         print(outcome == .joinedSession ? "Opened \(rdp.name) in the running session" : "Connected to Windows and opened \(rdp.name)")
+    } catch { fail("\(error)") }
+
+case "dock-app":
+    // Called by DockBridge for a program that has no launcher.
+    guard let program = rest.first else { fail("usage: macwinboat dock-app PROGRAM [--icon PNG]") }
+    let o = parseOptions(rest.dropFirst())
+    do {
+        let app = try DockBridge.makeApp(program: program, icon: o["icon"].map { URL(fileURLWithPath: $0) },
+                                         tool: Bundle.main.executablePath ?? CommandLine.arguments[0])
+        try VM().run("/usr/bin/open", ["-g", app.path, "--args", "--attach"])
     } catch { fail("\(error)") }
 
 case "menu-bar":

@@ -37,13 +37,13 @@ public struct Launchers: Sendable {
     public func sync(_ apps: [WindowsApp], icons: URL, tool: String) throws -> (written: [String], removed: [String]) {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        try helper.write(executable: tool)
+        try helper.write(executable: tool, library: DockBridge.library(forExecutable: tool))
 
         var written: [AppBundle] = []
         for app in apps {
             var info = [Self.programKey: app.program]
             if !app.arguments.isEmpty { info[Self.argumentsKey] = app.arguments }
-            let base = AppBundle(name: app.name, directory: directory, hidden: true, extraInfo: info)
+            let base = AppBundle(name: app.name, directory: directory, extraInfo: info)
             // Two Start Menu entries may share a name; the first one keeps it.
             if written.contains(where: { $0.url.path.lowercased() == base.url.path.lowercased() }) { continue }
             if fm.fileExists(atPath: base.url.path), !isLauncher(base.url) { continue }
@@ -78,9 +78,9 @@ public struct Launchers: Sendable {
         return info[Self.programKey] is String
     }
 
-    /// Arguments for `/usr/bin/open` that make the helper open an app.
+    /// Arguments for `/usr/bin/open` that make the helper open an app and wait until it has.
     public func openArguments(program: String, name: String, arguments: String?) -> [String] {
-        ["-n", helper.url.path, "--args", "open", program, "--name", name, "--gui"]
+        ["-W", "-n", helper.url.path, "--args", "open", program, "--name", name, "--gui"]
             + (arguments.map { ["--args", $0] } ?? [])
     }
 

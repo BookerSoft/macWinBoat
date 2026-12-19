@@ -108,8 +108,10 @@ public struct AppSession: Sendable {
     private func start(_ rdp: RDPFile, password: String, client: String, drive: String?, timeout: TimeInterval) throws -> Int32? {
         try FileManager.default.createDirectory(at: shareDirectory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let bundle = AppBundle(name: "macWinBoat")
-        try bundle.write(executable: client)
+        // With DockBridge each Windows app has its own Dock icon, so the client has none.
+        let bridge = DockBridge.library
+        let bundle = AppBundle(name: "macWinBoat", hidden: bridge != nil)
+        try bundle.write(executable: client, library: bridge)
         guard FileManager.default.createFile(atPath: logFile.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
             throw VM.VMError.failed("cannot write \(logFile.path)")
         }
@@ -121,7 +123,15 @@ public struct AppSession: Sendable {
             + (drive.map { ["/drive:\(SharedFolder.shareName),\($0)"] } ?? [])
             + ["/from-stdin:force"]
         // FreeRDP puts its FIFO here.
-        p.environment = ProcessInfo.processInfo.environment.merging(["XDG_RUNTIME_DIR": runtimeDirectory.path]) { $1 }
+        var environment = ProcessInfo.processInfo.environment
+        environment["XDG_RUNTIME_DIR"] = runtimeDirectory.path
+        if bridge != nil {
+            environment["DYLD_INSERT_LIBRARIES"] = bundle.library.path
+            environment["SDL_MAC_BACKGROUND_APP"] = "1"
+            environment["MWB_HELPER"] = Launchers().helper.executable.path
+            environment["MWB_DOCK_DIRS"] = [Paths.launchersDirectory, DockBridge.extraAppsDirectory].map(\.path).joined(separator: ":")
+        }
+        p.environment = environment
         let stdin = Pipe()
         p.standardInput = stdin
         p.standardOutput = log

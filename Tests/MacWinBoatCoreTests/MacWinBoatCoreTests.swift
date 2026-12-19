@@ -280,3 +280,27 @@ import Testing
         }
     }
 }
+
+@Suite struct DockBridgeTests {
+    @Test func findsTheLibraryInABuildAndInABundle() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        defer { try? fm.removeItem(at: root) }
+        for folder in ["build", "A.app/Contents/MacOS", "A.app/Contents/Frameworks", "empty"] {
+            try fm.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        for folder in ["build", "A.app/Contents/Frameworks"] {
+            try Data().write(to: root.appendingPathComponent("\(folder)/libDockBridge.dylib"))
+        }
+        func found(_ path: String) -> String? { DockBridge.library(forExecutable: root.appendingPathComponent(path).path)?.path }
+        #expect(found("build/macwinboat") == root.path + "/build/libDockBridge.dylib")
+        #expect(found("A.app/Contents/MacOS/A") == root.path + "/A.app/Contents/Frameworks/libDockBridge.dylib")
+        #expect(found("empty/macwinboat") == nil)
+    }
+
+    @Test func launchersShowInTheDockAndOtherHelpersDoNot() {
+        #expect(AppBundle(name: "Paint").infoPlist["LSUIElement"] == nil)
+        #expect(Launchers().helper.infoPlist["LSUIElement"] as? Bool == true)
+        #expect(Launchers.menuBarApp.infoPlist["LSUIElement"] as? Bool == true)
+    }
+}

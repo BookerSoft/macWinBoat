@@ -40,6 +40,8 @@ public struct AppBundle: Sendable {
     public var url: URL { directory.appendingPathComponent("\(fileName).app", isDirectory: true) }
     public var executable: URL { url.appendingPathComponent("Contents/MacOS/\(fileName)") }
 
+    public var library: URL { url.appendingPathComponent("Contents/Frameworks/\(DockBridge.libraryName)") }
+
     var infoPlist: [String: Any] {
         var info: [String: Any] = [
             "CFBundleName": name,
@@ -59,9 +61,9 @@ public struct AppBundle: Sendable {
 
     /// Writes the bundle. The executable is copied each time so that the bundle
     /// keeps working after the original is upgraded.
-    public func write(executable original: String, icon: Data? = nil) throws {
+    public func write(executable original: String, icon: Data? = nil, library source: URL? = nil) throws {
         let fm = FileManager.default
-        let source = URL(fileURLWithPath: original).resolvingSymlinksInPath()
+        let tool = URL(fileURLWithPath: original).resolvingSymlinksInPath()
         try fm.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
         let plist = try PropertyListSerialization.data(fromPropertyList: infoPlist, format: .xml, options: 0)
         try plist.write(to: url.appendingPathComponent("Contents/Info.plist"), options: .atomic)
@@ -74,8 +76,14 @@ public struct AppBundle: Sendable {
         }
         // Remove rather than overwrite: a running copy keeps its old file.
         if fm.fileExists(atPath: executable.path) { try fm.removeItem(at: executable) }
-        try fm.copyItem(at: source, to: executable)
+        try fm.copyItem(at: tool, to: executable)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        if fm.fileExists(atPath: library.path) { try fm.removeItem(at: library) }
+        if let source {
+            try fm.createDirectory(at: library.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: source, to: library)
+            try VM().run("/usr/bin/codesign", ["--force", "--sign", "-", library.path])
+        }
         // Ad-hoc signature covering the new Info.plist; arm64 code must be signed.
         try VM().run("/usr/bin/codesign", ["--force", "--sign", "-", url.path])
     }

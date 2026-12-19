@@ -59,7 +59,14 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    to its visible items, without hidden files, links, Library, Applications or
    the folder with the VM. Inside those items Windows can read, change and
    delete, and links or hidden files deeper down are reachable.
-8. **Separate Dock entries** per Windows app (later).
+8. **Dock icons** (`DockBridge`, `DockApp`). One FreeRDP process owns every
+   window, and macOS gives a process one Dock icon. So FreeRDP is hidden from
+   the Dock, and a launcher stays open as the Dock icon while its Windows app
+   has windows. `DockBridge` is a library loaded into FreeRDP. It asks Windows
+   which program owns each window, reports that to the launchers, and raises or
+   closes windows when a launcher asks. Programs without a launcher get a Dock
+   app in `~/Library/Application Support/macWinBoat/dock`. It is built against
+   Homebrew's FreeRDP 3 headers, so rebuild after a FreeRDP upgrade.
 
 ## Milestones
 

@@ -37,9 +37,8 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    allows one active session, so a second RDP connection disconnects the
    first. All apps therefore share one connection: the first `open` starts
    FreeRDP with `/app:...,command-pipe`, and later ones are sent to its FIFO
-   as JSON. Each app still gets its own Mac window. Because it is one Mac
-   process, macOS shows one name ("macWinBoat") for all of them in the Dock
-   and menu bar. Windows blocks launches while an administrator prompt is up.
+   as JSON. Each app still gets its own Mac window. macOS would show one
+   Dock icon for all of them; item 8 gives each app its own. Windows blocks launches while an administrator prompt is up.
 5. **Launchers** (`AppScan`, `Launchers`). `macwinboat sync-apps` runs a
    PowerShell script in the shared session that reads the Start Menu and
    extracts icons. It answers through a folder Windows sees as

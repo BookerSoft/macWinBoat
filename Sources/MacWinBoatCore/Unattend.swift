@@ -1,6 +1,6 @@
 import Foundation
 
-/// Generates `autounattend.xml` for a hands-off Windows 11 on Arm install.
+/// Generates `autounattend.xml` for a hands-off Windows 11 install.
 ///
 /// What it does:
 /// - Wipes disk 0 and installs Windows 11 Pro or IoT Enterprise LTSC (Home can't host RDP).
@@ -40,6 +40,7 @@ public struct Unattend: Sendable {
     public var locale: String
     public var timeZone: String
     public var edition: Edition
+    public var platform: Platform
 
     public init(
         username: String,
@@ -47,8 +48,10 @@ public struct Unattend: Sendable {
         computerName: String = "MACWINBOAT",
         locale: String = "en-US",
         timeZone: String = "UTC",
-        edition: Edition = .pro
+        edition: Edition = .pro,
+        platform: Platform = .host
     ) {
+        self.platform = platform
         self.username = username
         self.password = password
         self.computerName = computerName
@@ -101,7 +104,7 @@ public struct Unattend: Sendable {
     }
 
     public var xml: String {
-        let arch = #"processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#
+        let arch = #"processorArchitecture="\#(platform.unattendArchitecture)" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#
 
         func commands(_ list: [String], tag: String, element: String, extra: (Int) -> String = { _ in "" }) -> String {
             list.enumerated().map { i, cmd in

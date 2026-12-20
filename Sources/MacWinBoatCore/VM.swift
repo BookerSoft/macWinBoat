@@ -104,7 +104,7 @@ public struct VM: Sendable {
         }
     }
 
-    /// Answer ISO: autounattend.xml, a marker file, and Arm64 drivers.
+    /// Answer ISO: autounattend.xml, a marker file, and the virtio drivers.
     public func writeAnswerISO(credentials creds: Credentials, edition: Unattend.Edition, driversSource: URL) throws {
         let fm = FileManager.default
         let staging = fm.temporaryDirectory.appendingPathComponent("macwinboat-answer-\(UUID().uuidString)")
@@ -117,12 +117,12 @@ public struct VM: Sendable {
         try "macWinBoat answer disk\r\n".write(to: staging.appendingPathComponent(Unattend.markerFile), atomically: true, encoding: .utf8)
         var copied = 0
         for name in ["NetKVM", "vioserial", "Balloon", "viorng", "vioinput"] {
-            let src = driversSource.appendingPathComponent("\(name)/w11/ARM64")
+            let src = driversSource.appendingPathComponent("\(name)/w11/\(Platform.host.driverFolder)")
             guard fm.fileExists(atPath: src.path) else { continue }
             try fm.copyItem(at: src, to: drivers.appendingPathComponent(name))
             copied += 1
         }
-        guard copied > 0 else { throw VMError.missing("Arm64 drivers under \(driversSource.path)") }
+        guard copied > 0 else { throw VMError.missing("\(Platform.host.driverFolder) drivers under \(driversSource.path)") }
         if fm.fileExists(atPath: answerISO.path) { try fm.removeItem(at: answerISO) }
         try run("/usr/bin/hdiutil", ["makehybrid", "-quiet", "-iso", "-joliet",
                                      "-default-volume-name", "MWBANSWER",
@@ -132,6 +132,7 @@ public struct VM: Sendable {
     public func qemuConfig(installISO: String?, firmwareCode: String, headless: Bool = true) -> QEMUConfig {
         QEMUConfig(
             qemuBinary: qemuBinary,
+            platform: .host,
             firmwareCode: firmwareCode,
             firmwareVars: efiVars.path,
             diskImage: diskImage.path,
@@ -156,7 +157,13 @@ public struct VM: Sendable {
     /// QEMU's UEFI image, from wherever Homebrew put it.
     public static var firmwareCode: String {
         Paths.firmwareCode(forQEMUAt: Tools.qemu)
-            ?? "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
+            ?? "\(Platform.host.homebrew)/share/qemu/\(Platform.host.firmwareCodeName)"
+    }
+
+    /// The empty UEFI settings store that each new VM starts from.
+    public static var firmwareVarsTemplate: String {
+        URL(fileURLWithPath: firmwareCode).deletingLastPathComponent()
+            .appendingPathComponent(Platform.host.firmwareVarsName).path
     }
 
     /// Starts the installed Windows in the background.

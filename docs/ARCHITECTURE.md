@@ -13,8 +13,8 @@ as its own Linux window using FreeRDP 3 with the RDP RemoteApp protocol
 | Concern | Linux / WinBoat | macOS / macWinBoat |
 |---|---|---|
 | Hypervisor | KVM inside a container | QEMU with Apple's Hypervisor.framework (`-accel hvf`) |
-| Guest OS | Windows x64 | Windows 11 on Arm (Apple Silicon can't run x64 Windows natively; Windows' own x64 emulation runs x64 apps) |
-| Install media | Downloaded by the container | Microsoft's official Windows 11 Arm64 ISO |
+| Guest OS | Windows x64 | Apple silicon: Windows 11 on Arm (it can't run x64 Windows natively; Windows' own x64 emulation runs x64 apps). Intel Macs: Windows 11 x64 on a q35 PC (see `Platform.swift`) |
+| Install media | Downloaded by the container | Microsoft's official Windows 11 ISO for the Mac's processor |
 | Container | Docker / Podman | None. Docker Desktop on macOS is itself a VM, so nesting adds nothing. macWinBoat drives QEMU directly. |
 | App windows | FreeRDP RemoteApp on X11/Wayland | FreeRDP RemoteApp (xfreerdp through XQuartz first, a native client later) |
 

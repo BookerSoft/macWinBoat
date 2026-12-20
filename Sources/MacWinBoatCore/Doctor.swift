@@ -29,22 +29,21 @@ public struct Doctor {
     public func run() -> [Check] {
         var checks: [Check] = []
 
-        #if arch(arm64)
-        checks.append(Check(name: "Apple Silicon", status: .ok, detail: "arm64 host"))
-        #else
-        checks.append(Check(name: "Apple Silicon", status: .fail,
-                            detail: "macWinBoat targets Windows 11 on Arm and needs an Apple Silicon Mac"))
-        #endif
+        let platform = Platform.host
+        let mac = platform == .appleSilicon ? "Apple silicon" : "Intel"
+        checks.append(Check(name: "Mac", status: platform.hasHypervisor ? .ok : .fail,
+                            detail: platform.hasHypervisor ? "\(mac); runs \(platform.windowsName)"
+                                : "\(mac), but this Mac can't run virtual machines (no hardware virtualization)"))
 
-        let qemu = which("qemu-system-aarch64")
+        let qemu = which(platform.qemuProgram)
         checks.append(Check(
             name: "QEMU", status: qemu == nil ? .fail : .ok,
             detail: qemu ?? "not found; run `brew install qemu`"))
 
-        let firmware = qemu.flatMap(Paths.firmwareCode(forQEMUAt:))
+        let firmware = qemu.flatMap { Paths.firmwareCode(forQEMUAt: $0) }
         checks.append(Check(
             name: "UEFI firmware", status: firmware == nil ? .fail : .ok,
-            detail: firmware ?? "edk2-aarch64-code.fd not found next to QEMU"))
+            detail: firmware ?? "\(platform.firmwareCodeName) not found next to QEMU"))
 
         let swtpm = which("swtpm")
         checks.append(Check(
@@ -73,7 +72,7 @@ public struct Doctor {
     /// Whether setup can go ahead, and the Homebrew packages that are missing.
     public var missingPackages: [String] {
         var missing: [String] = []
-        if which("qemu-system-aarch64").flatMap(Paths.firmwareCode(forQEMUAt:)) == nil { missing.append("qemu") }
+        if which(Platform.host.qemuProgram).flatMap({ Paths.firmwareCode(forQEMUAt: $0) }) == nil { missing.append("qemu") }
         if which("swtpm") == nil { missing.append("swtpm") }
         if freeRDPClient == nil { missing.append("freerdp") }
         if !FileSharing().isInstalled { missing.append("samba") }

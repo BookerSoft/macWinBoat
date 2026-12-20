@@ -133,8 +133,7 @@ if let program = Bundle.main.object(forInfoDictionaryKey: Launchers.programKey) 
     }
 }
 
-let firmwareVarsTemplate = URL(fileURLWithPath: VM.firmwareCode)
-    .deletingLastPathComponent().appendingPathComponent("edk2-arm-vars.fd").path
+let firmwareVarsTemplate = VM.firmwareVarsTemplate
 let argv = CommandLine.arguments.dropFirst()
 guard let command = argv.first else { print(usage); exit(0) }
 let rest = argv.dropFirst()
@@ -192,6 +191,9 @@ case "qemu-args":
     let o = parseOptions(rest, flags: ["display"])
     let dir = Paths.vmDirectory
     let config = QEMUConfig(
+        qemuBinary: Tools.qemu,
+        platform: .host,
+        accelerator: o["accel"] ?? "hvf",
         firmwareCode: VM.firmwareCode,
         firmwareVars: dir.appendingPathComponent("efi-vars.fd").path,
         diskImage: dir.appendingPathComponent("windows.qcow2").path,

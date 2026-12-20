@@ -1,8 +1,12 @@
 import Foundation
 
-/// Everything needed to build the QEMU command line for the Windows 11 Arm VM.
+/// Everything needed to build the QEMU command line for the Windows 11 VM.
 public struct QEMUConfig: Sendable, Equatable {
     public var qemuBinary: String
+    /// Arm Windows on Apple silicon, Intel Windows on Intel Macs.
+    public var platform: Platform
+    /// `hvf` is the Mac's hypervisor; `tcg` emulates, slowly (tests only).
+    public var accelerator: String
     /// Read-only UEFI code image shipped with QEMU (edk2-aarch64-code.fd).
     public var firmwareCode: String
     /// Writable per-VM copy of the UEFI variable store.
@@ -29,6 +33,8 @@ public struct QEMUConfig: Sendable, Equatable {
 
     public init(
         qemuBinary: String = "qemu-system-aarch64",
+        platform: Platform = .appleSilicon,
+        accelerator: String = "hvf",
         firmwareCode: String,
         firmwareVars: String,
         diskImage: String,
@@ -45,6 +51,8 @@ public struct QEMUConfig: Sendable, Equatable {
         fileSharing: String? = nil
     ) {
         self.qemuBinary = qemuBinary
+        self.platform = platform
+        self.accelerator = accelerator
         self.firmwareCode = firmwareCode
         self.firmwareVars = firmwareVars
         self.diskImage = diskImage
@@ -65,9 +73,10 @@ public struct QEMUConfig: Sendable, Equatable {
     public var arguments: [String] {
         var args: [String] = [
             "-name", "macwinboat",
-            "-machine", "virt,highmem=on",
-            "-accel", "hvf",
-            "-cpu", "host",
+            // virt is QEMU's Arm board; q35 a modern Intel PC.
+            "-machine", platform == .appleSilicon ? "virt,highmem=on" : "q35",
+            "-accel", accelerator,
+            "-cpu", accelerator == "hvf" ? "host" : (platform == .appleSilicon ? "max" : "Skylake-Client-v4"),
             "-smp", String(cpus),
             "-m", String(memoryMiB),
             // Windows reads the hardware clock as local time.
@@ -88,11 +97,15 @@ public struct QEMUConfig: Sendable, Equatable {
                 + "hostfwd=tcp:127.0.0.1:\(rdpHostPort)-:3389,"
                 + "hostfwd=tcp:127.0.0.1:\(agentHostPort)-:7148"
                 + (fileSharing.map { "," + $0 } ?? ""),
+        ]
+        if platform == .appleSilicon {
             // e1000-class NICs have no in-box Arm driver; virtio-net needs the
             // virtio-win driver, which the unattended install adds at first logon.
-            "-device", "virtio-net-pci,netdev=net0",
-            "-device", "ramfb",
-        ]
+            args += ["-device", "virtio-net-pci,netdev=net0", "-device", "ramfb"]
+        } else {
+            // Intel Windows has drivers for this network card and screen built in.
+            args += ["-device", "e1000e,netdev=net0", "-device", "VGA"]
+        }
 
         var usbStorageIndex = 0
         for iso in [installISO, answerISO].compactMap({ $0 }) {
@@ -108,7 +121,7 @@ public struct QEMUConfig: Sendable, Equatable {
             args += [
                 "-chardev", "socket,id=chrtpm,path=\(tpmSocket)",
                 "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
-                "-device", "tpm-tis-device,tpmdev=tpm0",
+                "-device", platform == .appleSilicon ? "tpm-tis-device,tpmdev=tpm0" : "tpm-tis,tpmdev=tpm0",
             ]
         }
 

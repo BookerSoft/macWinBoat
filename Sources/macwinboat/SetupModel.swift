@@ -142,7 +142,7 @@ final class SetupModel: ObservableObject {
     }
 
     func chooseWindows() {
-        guard let url = chooseDisc("Pick the Windows 11 Arm64 disc image (.iso) you downloaded.") else { return }
+        guard let url = chooseDisc("Pick the \(Platform.host.windowsName) disc image (.iso) you downloaded.") else { return }
         useWindows(url)
     }
 
@@ -217,8 +217,7 @@ final class SetupModel: ObservableObject {
                     }
                     if fresh {
                         guard let windows, let drivers else { throw VM.VMError.missing("the discs") }
-                        let template = URL(fileURLWithPath: VM.firmwareCode)
-                            .deletingLastPathComponent().appendingPathComponent("edk2-arm-vars.fd").path
+                        let template = VM.firmwareVarsTemplate
                         try DiskImage.mounted(drivers) { disc in
                             try vm.create(username: "boat", edition: windows.edition, driversSource: disc,
                                           firmwareVarsTemplate: template)

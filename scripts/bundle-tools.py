@@ -1,34 +1,45 @@
 #!/usr/bin/env python3 -I
 """Copies QEMU, swtpm, FreeRDP and Samba with every library they load into
-macWinBoat.app/Contents/Resources/deps, and makes them find each other there.
+macWinBoat.app/Contents/Resources/deps-ARCH, and makes them find each other
+there. The programs come from a folder made by fetch-bottles.py.
 
-Usage: bundle-tools.py APP
+Usage: bundle-tools.py APP intel|arm PREFIX DOCKBRIDGE
+
+DOCKBRIDGE is DockBridge built for the same kind of Mac; it is changed to use
+the bundled FreeRDP.
 """
 import os, re, shutil, subprocess, sys
 
-APP = os.path.abspath(sys.argv[1])
-DEPS = os.path.join(APP, 'Contents/Resources/deps')
+APP, KIND, PREFIX, BRIDGE = os.path.abspath(sys.argv[1]), sys.argv[2], os.path.realpath(sys.argv[3]), sys.argv[4]
+ARCH = {'intel': 'x86_64', 'arm': 'arm64'}[KIND]
+DEPS = os.path.join(APP, f'Contents/Resources/deps-{ARCH}')
 BIN, LIB = os.path.join(DEPS, 'bin'), os.path.join(DEPS, 'lib')
-FRAMEWORKS = os.path.join(APP, 'Contents/Frameworks')
+QEMU = 'qemu-system-aarch64' if KIND == 'arm' else 'qemu-system-x86_64'
 
-def brew(formula):
-    return subprocess.check_output(['brew', '--prefix', formula], text=True).strip()
+def opt(formula):
+    return os.path.join(PREFIX, 'opt', formula)
 
 def real(path):
     return os.path.realpath(path)
 
 PROGRAMS = {
-    'qemu-system-aarch64': real(brew('qemu') + '/bin/qemu-system-aarch64'),
-    'qemu-img': real(brew('qemu') + '/bin/qemu-img'),
-    'swtpm': real(brew('swtpm') + '/bin/swtpm'),
-    'sdl-freerdp': real(brew('freerdp') + '/bin/sdl-freerdp'),
-    'samba-dot-org-smbd': real(brew('samba') + '/sbin/samba-dot-org-smbd'),
-    'pdbedit': real(brew('samba') + '/bin/pdbedit'),
+    QEMU: real(opt('qemu') + '/bin/' + QEMU),
+    'qemu-img': real(opt('qemu') + '/bin/qemu-img'),
+    'swtpm': real(opt('swtpm') + '/bin/swtpm'),
+    'sdl-freerdp': real(opt('freerdp') + '/bin/sdl-freerdp'),
+    'samba-dot-org-smbd': real(opt('samba') + '/sbin/samba-dot-org-smbd'),
+    'pdbedit': real(opt('samba') + '/bin/pdbedit'),
 }
 # FreeRDP loads its channel plug-ins (sound, drives...) by file name.
-PLUGINS = [real(os.path.join(brew('freerdp'), 'lib/freerdp3', f))
-           for f in sorted(os.listdir(brew('freerdp') + '/lib/freerdp3')) if f.endswith('.dylib')]
-QEMU_DATA = ['edk2-aarch64-code.fd', 'edk2-arm-vars.fd', 'efi-virtio.rom', 'keymaps']
+PLUGINS = [real(os.path.join(opt('freerdp'), 'lib/freerdp3', f))
+           for f in sorted(os.listdir(opt('freerdp') + '/lib/freerdp3')) if f.endswith('.dylib')]
+QEMU_DATA = {'arm': ['edk2-aarch64-code.fd', 'edk2-arm-vars.fd', 'efi-virtio.rom', 'keymaps'],
+             'intel': ['edk2-x86_64-code.fd', 'edk2-i386-vars.fd', 'efi-e1000e.rom', 'vgabios-stdvga.bin',
+                       'bios-256k.bin', 'kvmvapic.bin', 'linuxboot_dma.bin', 'keymaps']}[KIND]
+HYPERVISOR = b'''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.hypervisor</key><true/></dict></plist>
+'''
 
 def run(*args):
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
@@ -42,18 +53,25 @@ def load_commands(path):
     own = own[0].strip() if own else None
     return rpaths, [n for n in names if n != own], own
 
+def placeholders(path):
+    # Bottles name Homebrew's folders this way until Homebrew installs them.
+    return path.replace('@@HOMEBREW_PREFIX@@', PREFIX).replace('@@HOMEBREW_CELLAR@@', PREFIX + '/Cellar')
+
 def resolve(name, loader, rpaths, executable):
+    name = placeholders(name)
     if name.startswith('@loader_path/'):
         return real(os.path.join(os.path.dirname(loader), name[len('@loader_path/'):]))
     if name.startswith('@executable_path/'):
         return real(os.path.join(os.path.dirname(executable), name[len('@executable_path/'):]))
     if name.startswith('@rpath/'):
         for rp in rpaths:
-            rp = rp.replace('@loader_path', os.path.dirname(loader)).replace('@executable_path', os.path.dirname(executable))
+            rp = placeholders(rp).replace('@loader_path', os.path.dirname(loader)).replace('@executable_path', os.path.dirname(executable))
             candidate = os.path.join(rp, name[len('@rpath/'):])
             if os.path.exists(candidate):
                 return real(candidate)
         raise SystemExit(f'cannot resolve {name} for {loader}')
+    if not os.path.exists(name):
+        raise SystemExit(f'{loader} needs {name}, which is missing')
     return real(name)
 
 def system(path):
@@ -85,14 +103,13 @@ def bundle_library(source, executable, rpaths_from_loader):
 def fix(target, source, executable, inherited_rpaths):
     rpaths, names, own = load_commands(source)
     # @rpath in a library is searched with its own and its loaders' paths.
-    search = rpaths + inherited_rpaths
-    resolved_search = [rp.replace('@loader_path', os.path.dirname(source)) for rp in search]
+    search = [placeholders(rp).replace('@loader_path', os.path.dirname(source)) for rp in rpaths + inherited_rpaths]
     changes = []
     for name in names:
         if system(name):
             continue
-        dep = resolve(name, source, resolved_search, executable)
-        new = bundle_library(dep, executable, resolved_search)
+        dep = resolve(name, source, search, executable)
+        new = bundle_library(dep, executable, search)
         alias(os.path.basename(name), new)
         changes += ['-change', name, '@rpath/' + new]
     wanted = '@loader_path' if os.path.dirname(target) == LIB else '@loader_path/' + os.path.relpath(LIB, os.path.dirname(target))
@@ -105,61 +122,48 @@ def fix(target, source, executable, inherited_rpaths):
         changes += ['-add_rpath', wanted]
     run('install_name_tool', *changes, target)
 
-def entitlements(path):
-    out = subprocess.run(['codesign', '-d', '--entitlements', ':-', path], capture_output=True).stdout
-    return out if b'<plist' in out else None
-
 def main():
     if os.path.exists(DEPS):
         shutil.rmtree(DEPS)
     for d in (BIN, LIB, os.path.join(DEPS, 'share/qemu')):
         os.makedirs(d)
-    rights = {}
     for name, source in PROGRAMS.items():
         target = os.path.join(BIN, name)
         shutil.copy2(source, target)
         os.chmod(target, 0o755)
-        rights[target] = entitlements(source)
         fix(target, source, source, [])
     for plugin in PLUGINS:
         bundle_library(plugin, PROGRAMS['sdl-freerdp'], [os.path.dirname(PROGRAMS['sdl-freerdp']) + '/../lib'])
-    # DockBridge runs inside FreeRDP and must use the same copies of its libraries.
-    bridge = os.path.join(FRAMEWORKS, 'libDockBridge.dylib')
-    if os.path.exists(bridge):
-        _, names, _ = load_commands(bridge)
-        changes = []
-        for name in names:
-            if not system(name) and not name.startswith('@'):
-                new = bundle_library(real(name), PROGRAMS['sdl-freerdp'], [])
-                alias(os.path.basename(name), new)
-                changes += ['-change', name, '@rpath/' + new]
-        changes += ['-add_rpath', '@loader_path/../Resources/deps/lib']
-        run('install_name_tool', *changes, bridge)
-    share = brew('qemu') + '/share/qemu'
+    # DockBridge runs inside FreeRDP and must use the same copies of its
+    # libraries. It asks for them by short names, which are the same in the
+    # Intel and Arm folders, so one universal DockBridge serves both.
+    _, names, _ = load_commands(BRIDGE)
+    changes = []
+    for name in names:
+        if not system(name) and not name.startswith('@rpath/'):
+            new = bundle_library(resolve(name, BRIDGE, [], BRIDGE), PROGRAMS['sdl-freerdp'], [])
+            alias(os.path.basename(name), new)
+            changes += ['-change', name, '@rpath/' + os.path.basename(name)]
+    rpaths, _, _ = load_commands(BRIDGE)
+    for rp in rpaths:
+        changes += ['-delete_rpath', rp]
+    changes += ['-add_rpath', f'@loader_path/../Resources/deps-{ARCH}/lib']
+    run('install_name_tool', *changes, BRIDGE)
+    share = opt('qemu') + '/share/qemu'
     for item in QEMU_DATA:
         source, target = os.path.join(share, item), os.path.join(DEPS, 'share/qemu', item)
         (shutil.copytree if os.path.isdir(source) else shutil.copy2)(source, target)
-    # Sign libraries first, then programs (keeping QEMU's hypervisor right).
+    # Sign libraries first, then programs; QEMU needs the right to use the
+    # Mac's hypervisor.
     for name in sorted(os.listdir(LIB)):
-        if os.path.islink(os.path.join(LIB, name)):
-            continue
-        run('codesign', '--force', '--sign', '-', os.path.join(LIB, name))
-    for target, ent in rights.items():
-        args = ['codesign', '--force', '--sign', '-']
-        if ent:
-            ent_file = target + '.entitlements'
-            open(ent_file, 'wb').write(ent)
-            args += ['--entitlements', ent_file]
-        run(*args, target)
-        if ent:
-            os.remove(ent_file)
-    if os.path.exists(bridge):
-        run('codesign', '--force', '--sign', '-', bridge)
-    # Which Homebrew packages the files came from, for licences.
-    import json
-    sources = list(PROGRAMS.values()) + list(copied)
-    cellars = sorted({m.group(1) for f in sources for m in [re.match(r'.*/Cellar/([^/]+/[^/]+)/', f)] if m})
-    json.dump(cellars, open(os.path.join(DEPS, 'packages.json'), 'w'), indent=1)
-    print(f'{len(PROGRAMS)} programs and {len(copied)} libraries in {DEPS}')
+        if not os.path.islink(os.path.join(LIB, name)):
+            run('codesign', '--force', '--sign', '-', os.path.join(LIB, name))
+    rights = os.path.join(DEPS, 'hypervisor.entitlements')
+    open(rights, 'wb').write(HYPERVISOR)
+    for name in PROGRAMS:
+        extra = ['--entitlements', rights] if name == QEMU else []
+        run('codesign', '--force', '--sign', '-', *extra, os.path.join(BIN, name))
+    os.remove(rights)
+    print(f'{KIND}: {len(PROGRAMS)} programs and {len(copied)} libraries in {DEPS}')
 
 main()

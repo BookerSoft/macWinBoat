@@ -89,9 +89,9 @@ struct SetupView: View {
 
     private var discs: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Download a Windows 11 disc image for Arm64 from Microsoft, then pick the file here.")
+            Text("Download a \(Platform.host.windowsName) disc image from Microsoft, then pick the file here.")
             HStack(spacing: 16) {
-                Link("Windows 11 Pro", destination: URL(string: "https://www.microsoft.com/software-download/windows11arm64")!)
+                Link("Windows 11 Pro", destination: Platform.host.proDownload)
                 Link("Windows 11 LTSC, 90-day trial", destination: URL(string: "https://www.microsoft.com/evalcenter/evaluate-windows-11-iot-enterprise-ltsc")!)
             }
             disc("Windows", found: model.windows.map { "\($0.title) (\($0.url.lastPathComponent))" }, missing: "No disc chosen") {

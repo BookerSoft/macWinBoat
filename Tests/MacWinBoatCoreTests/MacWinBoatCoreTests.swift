@@ -302,8 +302,13 @@ import Testing
     /// With its settings in the hidden Library folder, as on a real Mac.
     @Test(.enabled(if: FileSharing().isInstalled)) func sambaAnswers() throws {
         try withHome { home, shared in
-            let sharing = FileSharing(directory: home.appendingPathComponent("Library/smb"),
+            var sharing = FileSharing(directory: home.appendingPathComponent("Library/smb"),
                                       state: FileManager.default.temporaryDirectory.appendingPathComponent("mwb-\(getpid())"))
+            // MWB_TEST_DEPS=…/deps-x86_64 tests the copy inside a built app.
+            if let deps = ProcessInfo.processInfo.environment["MWB_TEST_DEPS"] {
+                sharing.smbd = deps + "/bin/samba-dot-org-smbd"
+                sharing.pdbedit = deps + "/bin/pdbedit"
+            }
             defer { try? FileManager.default.removeItem(at: sharing.state) }
             #expect(!sharing.answers())
             try sharing.prepare(shared, username: "boat", password: "test only")
@@ -392,7 +397,24 @@ import Testing
         #expect(try WindowsISO.choose(from: [home, pro]).edition == .pro)
         #expect(try WindowsISO.choose(from: [ltsc]).edition == .ltscEval)
         #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [home]) }
-        #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [intel]) }
+        #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [intel], platform: .appleSilicon) }
+        // An Intel Mac wants exactly the other one.
+        #expect(try WindowsISO.choose(from: [intel], platform: .intel).edition == .pro)
+        #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [pro], platform: .intel) }
+    }
+
+    @Test func intelMacsRunAnIntelPC() {
+        var config = QEMUConfig(platform: .intel, firmwareCode: "/fw/x.fd", firmwareVars: "/vm/v.fd",
+                                diskImage: "/vm/w.qcow2", tpmSocket: "/vm/tpm.sock")
+        let args = config.arguments.joined(separator: " ")
+        #expect(args.contains("-machine q35 -accel hvf -cpu host"))
+        #expect(args.contains("-device e1000e,netdev=net0") && args.contains("-device VGA"))
+        #expect(args.contains("tpm-tis,tpmdev=tpm0") && !args.contains("ramfb") && !args.contains("virtio-net"))
+        config.platform = .appleSilicon
+        #expect(config.arguments.joined(separator: " ").contains("-machine virt,highmem=on"))
+        let xml = Unattend(username: "boat", password: "x", platform: .intel).xml
+        #expect(xml.contains(#"processorArchitecture="amd64""#) && !xml.contains("arm64"))
+        #expect(Unattend(username: "boat", password: "x", platform: .appleSilicon).xml.contains(#"processorArchitecture="arm64""#))
     }
 
     @Test func picksAFolderForTheVM() {

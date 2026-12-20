@@ -17,13 +17,14 @@ Windows installs unattended, and its apps open as Mac windows from launchers in 
 
 ## How it works
 
-Windows 11 on Arm runs headless in QEMU with Apple's Hypervisor.framework,
+Windows 11 runs headless in QEMU with Apple's Hypervisor.framework: Windows
+11 on Arm on Apple silicon Macs, regular 64-bit Windows 11 on Intel Macs,
 and each Windows app is shown as its own Mac window through RDP RemoteApp.
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and milestones.
 
 ## Set it up
 
-You need an Apple silicon Mac, [Homebrew](https://brew.sh), Xcode's command line
+You need a Mac with Apple silicon or an Intel processor, [Homebrew](https://brew.sh), Xcode's command line
 tools and about 64 GB of free space.
 
 ```bash
@@ -40,13 +41,16 @@ Windows. If Windows is already installed, setup keeps it.
 ## A self-contained app
 
 ```bash
-brew install qemu swtpm freerdp samba
-scripts/build-app.sh
+scripts/build-app.sh          # for both kinds of Mac, about 480 MB
+scripts/build-app.sh arm      # Apple silicon only
+scripts/build-app.sh intel    # Intel only
 ```
 
-This makes `dist/macWinBoat.app` (Apple silicon only, about 300 MB), with its
-own copies of QEMU, swtpm, FreeRDP and Samba and every library they load, so it
-runs on Macs without Homebrew. Opening it puts the sailboat in the menu bar;
+This makes `dist/macWinBoat.app` for macOS 14 Sonoma or newer, with its own
+copies of QEMU, swtpm, FreeRDP and Samba and every library they load, so it
+runs on Macs without Homebrew. The script downloads Homebrew's prebuilt
+packages for Sonoma (the last ones Homebrew made for Intel Macs) into
+`.build/app-deps`; it doesn't need Homebrew itself. Opening the app puts the sailboat in the menu bar;
 choose Set Up Windows there. It is signed only for this Mac: on another Mac,
 right-click it and choose Open the first time. The licences and source links of
 the included software are in `Contents/Resources/Licenses`.

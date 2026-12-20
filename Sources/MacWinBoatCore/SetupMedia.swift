@@ -22,9 +22,12 @@ public struct WindowsISO: Sendable, Equatable {
     }
 
     /// Picks the Windows to install, or explains why none will do.
-    static func choose(from images: [WIM.Image]) throws -> (title: String, edition: Unattend.Edition) {
-        guard images.contains(where: { $0.architecture == WIM.arm64 }) else {
-            throw VM.VMError.failed("This disc is for Intel or AMD PCs. Macs with Apple silicon need the Arm64 version of Windows 11.")
+    static func choose(from images: [WIM.Image], platform: Platform = .host) throws -> (title: String, edition: Unattend.Edition) {
+        let images = images.filter { $0.architecture == platform.wimArchitecture }
+        guard !images.isEmpty else {
+            throw VM.VMError.failed(platform == .appleSilicon
+                ? "This disc is for Intel or AMD PCs. Macs with Apple silicon need the Arm64 version of Windows 11."
+                : "This disc is Windows for Arm. Intel Macs need the regular 64-bit Windows 11.")
         }
         let wanted = Unattend.Edition.pro.imageSelector.value
         if let pro = images.first(where: { $0.name == wanted }) { return (pro.name, .pro) }
@@ -37,7 +40,6 @@ public struct WindowsISO: Sendable, Equatable {
 
 /// Reads the list of Windows images from a `.wim` or `.esd` file.
 enum WIM {
-    static let arm64 = 12
 
     struct Image: Sendable, Equatable {
         var name: String
@@ -98,11 +100,12 @@ public enum DriverDisc {
     public static let download = URL(string: "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso")!
     static let checksum = "303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d"
 
-    /// Checks that a disc image has the Arm64 network driver.
+    /// Checks that a disc image has the network driver for this Mac's Windows.
     public static func check(_ url: URL) throws {
+        let folder = Platform.host.driverFolder
         try DiskImage.mounted(url) { disc in
-            guard FileManager.default.fileExists(atPath: disc.appendingPathComponent("NetKVM/w11/ARM64").path) else {
-                throw VM.VMError.failed("This disc has no Windows 11 Arm64 drivers.")
+            guard FileManager.default.fileExists(atPath: disc.appendingPathComponent("NetKVM/w11/\(folder)").path) else {
+                throw VM.VMError.failed("This disc has no Windows 11 \(folder) drivers.")
             }
         }
     }

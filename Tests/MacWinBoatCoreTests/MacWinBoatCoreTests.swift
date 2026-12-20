@@ -381,6 +381,13 @@ import Testing
         let url = try wim("<WIM><IMAGE INDEX=\"1\"><WINDOWS><ARCH>12</ARCH><EDITIONID>Professional</EDITIONID></WINDOWS><NAME>Windows 11 Pro</NAME></IMAGE></WIM>")
         defer { try? FileManager.default.removeItem(at: url) }
         #expect(try WIM.images(in: url) == [Image(name: "Windows 11 Pro", editionID: "Professional", architecture: 12)])
+        let server = try wim("""
+            <WIM><IMAGE INDEX="1"><WINDOWS><ARCH>9</ARCH><EDITIONID>ServerStandard</EDITIONID><INSTALLATIONTYPE>Server Core</INSTALLATIONTYPE><VERSION><BUILD>26100</BUILD></VERSION></WINDOWS><NAME>Core</NAME></IMAGE>\
+            <IMAGE INDEX="2"><WINDOWS><ARCH>9</ARCH><EDITIONID>ServerStandard</EDITIONID><INSTALLATIONTYPE>Server</INSTALLATIONTYPE><VERSION><BUILD>26100</BUILD></VERSION></WINDOWS><NAME>Desktop</NAME></IMAGE></WIM>
+            """)
+        defer { try? FileManager.default.removeItem(at: server) }
+        #expect(try WIM.images(in: server).last == Image(name: "Desktop", editionID: "ServerStandard", architecture: 9,
+                                                          index: 2, installationType: "Server", build: 26100))
     }
 
     @Test func noticesAnUnfinishedDownload() throws {
@@ -390,17 +397,39 @@ import Testing
     }
 
     @Test func picksAnInstallableEdition() throws {
-        let home = Image(name: "Windows 11 Home", editionID: "Core", architecture: 12)
-        let pro = Image(name: "Windows 11 Pro", editionID: "Professional", architecture: 12)
-        let ltsc = Image(name: "LTSC Evaluation", editionID: "IoTEnterpriseSEval", architecture: 12)
+        let home = Image(name: "Windows 11 Home", editionID: "Core", architecture: 12, index: 1)
+        let pro = Image(name: "Windows 11 Pro", editionID: "Professional", architecture: 12, index: 6)
+        let ltsc = Image(name: "LTSC Evaluation", editionID: "IoTEnterpriseSEval", architecture: 12, build: 26100)
         let intel = Image(name: "Windows 11 Pro", editionID: "Professional", architecture: 9)
-        #expect(try WindowsISO.choose(from: [home, pro]).edition == .pro)
-        #expect(try WindowsISO.choose(from: [ltsc]).edition == .ltscEval)
-        #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [home]) }
+        // Consumer disc: Pro, by its number, with the retail generic key.
+        let consumer = try WindowsISO.choose(from: [home, pro], platform: .appleSilicon)
+        #expect(consumer.edition == Unattend.Edition(name: "Windows 11 Pro", index: 6, productKey: "VK7JG-NPHTM-C97JM-9MPGT-3V66T"))
+        #expect(!consumer.needsKey)
+        // Evaluation: no key.
+        #expect(try WindowsISO.choose(from: [ltsc], platform: .appleSilicon).edition.productKey == nil)
+        #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [home], platform: .appleSilicon) }
         #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [intel], platform: .appleSilicon) }
         // An Intel Mac wants exactly the other one.
-        #expect(try WindowsISO.choose(from: [intel], platform: .intel).edition == .pro)
+        #expect(try WindowsISO.choose(from: [intel], platform: .intel).edition.name == "Windows 11 Pro")
         #expect(throws: VM.VMError.self) { try WindowsISO.choose(from: [pro], platform: .intel) }
+        // Business disc: Enterprise beats Education; volume key.
+        let edu = Image(name: "Windows 10 Education", editionID: "Education", architecture: 9, index: 1, build: 19045)
+        let ent = Image(name: "Windows 10 Enterprise", editionID: "Enterprise", architecture: 9, index: 3, build: 19045)
+        let business = try WindowsISO.choose(from: [edu, ent], platform: .intel)
+        #expect(business.edition.index == 3 && business.edition.productKey == "NPPR9-FWDCX-D2C8J-H872K-2YT43")
+        // Full LTSC disc (not the trial) gets its volume key.
+        let iot = Image(name: "Windows 11 IoT Enterprise LTSC", editionID: "IoTEnterpriseS", architecture: 12, build: 26100)
+        #expect(try WindowsISO.choose(from: [iot], platform: .appleSilicon).edition.productKey == "KBN8V-HFGQ4-MGXVD-347P6-PDQGT")
+        // Server: the desktop version, not Server Core.
+        let core = Image(name: "Server Standard Core", editionID: "ServerStandard", architecture: 9, index: 1, installationType: "Server Core", build: 26100)
+        let desktop = Image(name: "Server Standard (Desktop Experience)", editionID: "ServerStandard", architecture: 9, index: 2, installationType: "Server", build: 26100)
+        #expect(try WindowsISO.choose(from: [core, desktop], platform: .intel).edition.index == 2)
+        // An edition with no known key needs the user's, which then wins.
+        let odd = Image(name: "Windows 11 SE", editionID: "CloudEdition", architecture: 12)
+        let disc = WindowsISO(url: URL(fileURLWithPath: "/x.iso"), title: "SE",
+                              edition: try WindowsISO.choose(from: [odd], platform: .appleSilicon).edition, needsKey: true)
+        #expect(disc.needsKey && !disc.with(key: " abcde-12345 ").needsKey)
+        #expect(disc.with(key: "abcde-12345").edition.productKey == "ABCDE-12345")
     }
 
     @Test func intelMacsRunAnIntelPC() {

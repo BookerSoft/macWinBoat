@@ -4,9 +4,11 @@ import Foundation
 /// A Windows installer disc image, as far as setup needs to know it.
 public struct WindowsISO: Sendable, Equatable {
     public var url: URL
-    /// What the disc calls itself, e.g. "Windows 11 Pro".
+    /// What the disc calls the Windows it will install, e.g. "Windows 11 Pro".
     public var title: String
     public var edition: Unattend.Edition
+    /// No key is known for this edition: setup would stop and ask for one.
+    public var needsKey: Bool
 
     /// Opens the disc image and finds out which Windows is on it.
     public static func inspect(_ url: URL) throws -> WindowsISO {
@@ -16,25 +18,87 @@ public struct WindowsISO: Sendable, Equatable {
             guard let image = images.first(where: { fm.fileExists(atPath: $0.path) }) else {
                 throw VM.VMError.failed("This isn't a Windows installer disc.")
             }
-            let (title, edition) = try choose(from: WIM.images(in: image))
-            return WindowsISO(url: url, title: title, edition: edition)
+            let choice = try choose(from: WIM.images(in: image))
+            return WindowsISO(url: url, title: choice.edition.name, edition: choice.edition, needsKey: choice.needsKey)
         }
     }
 
-    /// Picks the Windows to install, or explains why none will do.
-    static func choose(from images: [WIM.Image], platform: Platform = .host) throws -> (title: String, edition: Unattend.Edition) {
-        let images = images.filter { $0.architecture == platform.wimArchitecture }
+    /// Uses the user's own product key instead of a generic one.
+    public func with(key: String) -> WindowsISO {
+        var copy = self
+        let trimmed = key.trimmingCharacters(in: .whitespaces).uppercased()
+        copy.edition.productKey = trimmed.isEmpty ? edition.productKey : trimmed
+        copy.needsKey = needsKey && trimmed.isEmpty
+        return copy
+    }
+
+    /// Picks the Windows to install from any disc, or explains why none will do.
+    ///
+    /// Apps can be shown as Mac windows only by Windows that can host Remote
+    /// Desktop, so Home is never picked. Among the rest, Pro comes first.
+    static func choose(from all: [WIM.Image], platform: Platform = .host) throws -> (edition: Unattend.Edition, needsKey: Bool) {
+        let images = all.filter { $0.architecture == platform.wimArchitecture }
         guard !images.isEmpty else {
             throw VM.VMError.failed(platform == .appleSilicon
-                ? "This disc is for Intel or AMD PCs. Macs with Apple silicon need the Arm64 version of Windows 11."
-                : "This disc is Windows for Arm. Intel Macs need the regular 64-bit Windows 11.")
+                ? "This disc is for Intel or AMD PCs. Macs with Apple silicon need the Arm64 version of Windows."
+                : "This disc is Windows for Arm. Intel Macs need the regular 64-bit Windows.")
         }
-        let wanted = Unattend.Edition.pro.imageSelector.value
-        if let pro = images.first(where: { $0.name == wanted }) { return (pro.name, .pro) }
-        // Evaluation discs hold one image and install without a key.
-        if images.count == 1, images[0].editionID.hasSuffix("Eval") { return (images[0].name, .ltscEval) }
-        let found = images.map(\.name).joined(separator: ", ")
-        throw VM.VMError.failed("macWinBoat can install Windows 11 Pro or a Windows 11 evaluation. This disc has: \(found).")
+        let usable = images.filter { !$0.editionID.hasPrefix("Core") && !$0.editionID.hasPrefix("Starter") && $0.installationType != "Server Core" }
+        guard let best = usable.min(by: { rank($0) < rank($1) }) else {
+            throw VM.VMError.failed("This disc only has Windows Home, which can't show its apps on the Mac (Home has no Remote Desktop). Use a disc with Pro, Enterprise, Education or another edition.")
+        }
+        // Microsoft's consumer discs (the ones with Home) take retail keys;
+        // business and evaluation discs take the volume ones.
+        let consumer = images.contains { $0.editionID.hasPrefix("Core") }
+        let key = best.editionID.hasSuffix("Eval") ? nil : genericKey(for: best, consumer: consumer)
+        let unknown = !best.editionID.hasSuffix("Eval") && key == nil
+        return (Unattend.Edition(name: best.name, index: best.index, productKey: key), unknown)
+    }
+
+    /// Lower is better.
+    static func rank(_ image: WIM.Image) -> Int {
+        let order = ["Professional", "ProfessionalWorkstation", "Enterprise", "IoTEnterprise", "Education",
+                     "ProfessionalEducation", "EnterpriseS", "IoTEnterpriseS", "ServerStandard", "ServerDatacenter"]
+        var id = image.editionID
+        var penalty = 0
+        if id.hasSuffix("Eval") { id.removeLast(4) }
+        if id.hasSuffix("N") && order.contains(String(id.dropLast())) { id.removeLast(); penalty = 50 }
+        return (order.firstIndex(of: id) ?? 40) + penalty
+    }
+
+    /// Generic keys only choose the edition; Windows is not activated until
+    /// the user enters their own key. Retail keys: Microsoft's generic
+    /// install keys. Volume keys: Microsoft's KMS client setup keys
+    /// (learn.microsoft.com/windows-server/get-started/kms-client-activation-keys).
+    static func genericKey(for image: WIM.Image, consumer: Bool) -> String? {
+        if consumer {
+            return ["Professional": "VK7JG-NPHTM-C97JM-9MPGT-3V66T"][image.editionID]
+        }
+        let build = image.build
+        switch image.editionID {
+        case "Professional": return "W269N-WFGWX-YVC9B-4J6C9-T83GX"
+        case "ProfessionalN": return "MH37W-N47XK-V7XM9-C7227-GCQG9"
+        case "ProfessionalWorkstation": return "NRG8B-VKK3Q-CXVCJ-9G2XF-6Q84J"
+        case "ProfessionalWorkstationN": return "9FNHH-K3HBT-3W4TD-6383H-6XYWF"
+        case "ProfessionalEducation": return "6TP4R-GNPTD-KYYHQ-7B7DP-J447Y"
+        case "ProfessionalEducationN": return "YVWGF-BXNMC-HTQYQ-CPQ99-66QFC"
+        case "Education": return "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2"
+        case "EducationN": return "2WH4N-8QGBV-H22JP-CT43Q-MDWWJ"
+        case "Enterprise": return "NPPR9-FWDCX-D2C8J-H872K-2YT43"
+        case "EnterpriseN": return "DPH2V-TTNVB-4X9Q3-TJR4H-KHJW4"
+        case "EnterpriseG": return "YYVX9-NTFWV-6MDM3-9PT4T-4M68B"
+        case "EnterpriseGN": return "44RPN-FTY23-9VTTB-MP9BX-T84FV"
+        case "EnterpriseS":
+            return build == 14393 ? "DCPHK-NFMTC-H88MJ-PFHPY-QJ4BJ" : build == 10240 ? "WNMTR-4C88C-JK8YV-HQ7T2-76DF9"
+                : "M7XTQ-FN8P6-TTKYV-9D4CC-J462D"
+        case "EnterpriseSN":
+            return build == 14393 ? "QFFDN-GRT3P-VKWWX-X7T3R-8B639" : build == 10240 ? "2F77B-TNFGY-69QQF-B8YKP-D69TJ"
+                : "92NFX-8DJQP-P6BBQ-THF9C-7CG2H"
+        case "IoTEnterpriseS": return build >= 19044 ? "KBN8V-HFGQ4-MGXVD-347P6-PDQGT" : nil
+        case "ServerStandard": return build >= 26100 ? "TVRH6-WHNXV-R9WG3-9XRFY-MY832" : build >= 20348 ? "VDYBN-27WPP-V4HQT-9VMD4-VMK7H" : nil
+        case "ServerDatacenter": return build >= 26100 ? "D764K-2NDRG-47T6Q-P8T8W-YP6DF" : build >= 20348 ? "WX4NM-KYWYW-QJJR4-XV3QB-6VM33" : nil
+        default: return nil
+        }
     }
 }
 
@@ -45,6 +109,12 @@ enum WIM {
         var name: String
         var editionID: String
         var architecture: Int
+        /// Its number on the disc, counting from 1.
+        var index = 1
+        /// "Client", "Server" (with the desktop) or "Server Core".
+        var installationType = ""
+        /// Windows build, e.g. 26100 for Windows 11 24H2 and Server 2025.
+        var build = 0
     }
 
     static func images(in url: URL) throws -> [Image] {
@@ -68,7 +138,10 @@ enum WIM {
             let images = try document.nodes(forXPath: "/WIM/IMAGE").map { node in
                 func value(_ path: String) -> String { (try? node.nodes(forXPath: path).first?.stringValue) ?? "" }
                 return Image(name: value("NAME"), editionID: value("WINDOWS/EDITIONID"),
-                             architecture: Int(value("WINDOWS/ARCH")) ?? -1)
+                             architecture: Int(value("WINDOWS/ARCH")) ?? -1,
+                             index: Int(value("@INDEX")) ?? 1,
+                             installationType: value("WINDOWS/INSTALLATIONTYPE"),
+                             build: Int(value("WINDOWS/VERSION/BUILD")) ?? 0)
             }
             guard !images.isEmpty else { throw damaged }
             return images

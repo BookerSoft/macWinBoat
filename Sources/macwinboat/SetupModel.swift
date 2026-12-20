@@ -28,6 +28,8 @@ final class SetupModel: ObservableObject {
     @Published var missing: [String] = []
     @Published var folder: URL
     @Published var windows: WindowsISO?
+    /// The user's own product key; optional unless the disc's edition has no generic one.
+    @Published var productKey = ""
     @Published var drivers: URL?
     @Published var downloaded: Double?
     @Published var acceptsLicense = false
@@ -60,7 +62,7 @@ final class SetupModel: ObservableObject {
         return switch page {
         case .requirements: missing.isEmpty
         case .location: folderProblem == nil
-        case .windows: windows != nil && drivers != nil
+        case .windows: windows.map { !$0.with(key: productKey).needsKey } == true && drivers != nil
         case .options: alreadyInstalled || acceptsLicense
         case .install: false
         case .done: true
@@ -204,7 +206,7 @@ final class SetupModel: ObservableObject {
         page = .install
         step = "Preparing the disk…"
         started = Date()
-        let (windows, drivers, home) = (self.windows, self.drivers, sharesHome)
+        let (windows, drivers, home) = (self.windows?.with(key: productKey), self.drivers, sharesHome)
         Task {
             do {
                 try await Task.detached {

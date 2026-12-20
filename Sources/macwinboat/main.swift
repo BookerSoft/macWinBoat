@@ -10,9 +10,10 @@ commands:
   set-vm-dir PATH             Store the VM's disk and state in PATH (e.g. an external volume)
   share-folder PATH|off       Let Windows apps use a Mac folder, as drive M:. For your home
                               folder, hidden items, Library and Applications are left out
-  create --drivers PATH [--user NAME] [--edition pro|ltsc-eval]
+  create --drivers PATH [--user NAME] [--edition pro|ltsc-eval] [--key PRODUCT-KEY]
                               Create the VM disk and answer ISO. PATH is a mounted virtio-win ISO
-  answer-iso --drivers PATH [--edition pro|ltsc-eval]
+  inspect-disc ISO            Show which Windows setup would install from a disc
+  answer-iso --drivers PATH [--edition pro|ltsc-eval] [--key PRODUCT-KEY]
                               Rebuild the answer ISO for an existing VM (e.g. to change edition)
   install --iso PATH [--display]
                               Boot the Windows installer; setup runs unattended and powers off when done
@@ -222,15 +223,19 @@ case "rdp-file", "freerdp-args":
 case "create", "answer-iso":
     let o = parseOptions(rest)
     guard let drivers = o["drivers"] else { fail("--drivers is required (a mounted virtio-win ISO)") }
-    guard let edition = Unattend.Edition(rawValue: o["edition"] ?? "pro") else {
-        fail("--edition must be one of: \(Unattend.Edition.allCases.map(\.rawValue).joined(separator: ", "))")
+    var edition: Unattend.Edition
+    switch o["edition"] ?? "pro" {
+    case "pro": edition = .pro
+    case "ltsc-eval": edition = .ltscEval
+    default: fail("--edition must be pro or ltsc-eval")
     }
+    if let key = o["key"] { edition.productKey = key }
     if command == "answer-iso" {
         do {
             let vm = VM()
             try vm.writeAnswerISO(credentials: vm.loadCredentials(), edition: edition,
                                   driversSource: URL(fileURLWithPath: drivers))
-            print("Wrote \(vm.answerISO.path) for edition \(edition.rawValue)")
+            print("Wrote \(vm.answerISO.path) for \(edition.name)")
         } catch { fail("\(error)") }
         exit(0)
     }
@@ -299,6 +304,14 @@ case "dock-app":
 
 case "menu-bar", "setup":
     do { print("Started \(try installMenuBar(arguments: command == "setup" ? ["--setup"] : []).path)") } catch { fail("\(error)") }
+
+case "inspect-disc":
+    guard let path = rest.first else { fail("usage: macwinboat inspect-disc WINDOWS.iso") }
+    do {
+        let disc = try WindowsISO.inspect(URL(fileURLWithPath: path))
+        print("Installs: \(disc.title) (image \(disc.edition.index.map(String.init) ?? "by name"))")
+        print(disc.needsKey ? "Needs your product key" : disc.edition.productKey == nil ? "No key needed" : "Uses a generic key; enter yours to activate Windows")
+    } catch { fail("\(error)") }
 
 case "bundle-app":
     // Used by scripts/build-app.sh, which then adds the tools.

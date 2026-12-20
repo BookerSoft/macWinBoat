@@ -11,26 +11,30 @@ import Foundation
 ///   turns on RDP and RemoteApp for any program, then shuts down. The shutdown
 ///   is how the host knows the install finished.
 public struct Unattend: Sendable {
-    /// Which Windows edition to install from the ISO.
-    public enum Edition: String, Sendable, CaseIterable {
-        /// Windows 11 Pro from Microsoft's multi-edition consumer ISO.
-        case pro
-        /// Windows 11 IoT Enterprise LTSC 2024 evaluation (single-image ISO, no key).
-        case ltscEval = "ltsc-eval"
+    /// Which Windows to install from the disc, and the key setup gets.
+    public struct Edition: Sendable, Equatable {
+        /// How setup finds the image: by name, or by its number on the disc.
+        var imageSelector: (key: String, value: String) { index.map { ("/IMAGE/INDEX", String($0)) } ?? ("/IMAGE/NAME", name) }
+        public var name: String
+        /// The image's number in install.wim; nil picks it by name.
+        public var index: Int?
+        /// The user's own key, or a generic one that only picks the edition
+        /// and does not activate Windows. Nil for evaluation discs.
+        public var productKey: String?
 
-        var imageSelector: (key: String, value: String) {
-            switch self {
-            case .pro: ("/IMAGE/NAME", "Windows 11 Pro")
-            case .ltscEval: ("/IMAGE/INDEX", "1")
-            }
+        public init(name: String, index: Int? = nil, productKey: String? = nil) {
+            self.name = name
+            self.index = index
+            self.productKey = productKey
         }
 
-        /// Microsoft's generic install key that picks the edition; it does not activate.
-        var productKey: String? {
-            switch self {
-            case .pro: "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
-            case .ltscEval: nil
-            }
+        /// Windows 11 Pro from Microsoft's multi-edition consumer disc.
+        public static let pro = Edition(name: "Windows 11 Pro", productKey: "VK7JG-NPHTM-C97JM-9MPGT-3V66T")
+        /// An evaluation disc's only image, which needs no key.
+        public static let ltscEval = Edition(name: "Evaluation", index: 1)
+
+        public static func == (a: Edition, b: Edition) -> Bool {
+            a.name == b.name && a.index == b.index && a.productKey == b.productKey
         }
     }
 
@@ -120,7 +124,7 @@ public struct Unattend: Sendable {
         let u = escape(username), p = escape(password), loc = escape(locale)
         let productKeyXML = edition.productKey.map {
             "<ProductKey><Key>\(escape($0))</Key><WillShowUI>OnError</WillShowUI></ProductKey>"
-        } ?? "<!-- evaluation media: no product key -->"
+        } ?? "<!-- no product key: evaluation disc -->"
 
         return """
         <?xml version="1.0" encoding="utf-8"?>

@@ -94,8 +94,18 @@ struct SetupView: View {
                 Link("Windows 11 Pro", destination: Platform.host.proDownload)
                 Link("Windows 11 LTSC, 90-day trial", destination: URL(string: "https://www.microsoft.com/evalcenter/evaluate-windows-11-iot-enterprise-ltsc")!)
             }
+            Text("Any Windows 10 or 11 disc works, and Windows Server too. macWinBoat installs Pro when the disc has it; Home can't show its apps on the Mac.")
+                .font(.callout).foregroundStyle(.secondary)
             disc("Windows", found: model.windows.map { "\($0.title) (\($0.url.lastPathComponent))" }, missing: "No disc chosen") {
                 Button("Choose…") { model.chooseWindows() }.disabled(model.busy != nil)
+            }
+            if let windows = model.windows {
+                HStack {
+                    Text("Product key").frame(width: 90, alignment: .leading)
+                    TextField(windows.needsKey ? "Needed for this edition" : "Optional; you can also add it later in Windows",
+                              text: $model.productKey)
+                        .textFieldStyle(.roundedBorder).frame(maxWidth: 330)
+                }
             }
             disc("Drivers", found: model.drivers?.lastPathComponent,
                  missing: "Windows needs these to use the network (877 MB, from the Fedora project)") {

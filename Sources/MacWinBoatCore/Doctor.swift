@@ -21,7 +21,8 @@ public struct Doctor {
             .split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"],
         vmDirectory: URL = Paths.vmDirectory
     ) {
-        self.searchPath = searchPath
+        // The app's own copies come first.
+        self.searchPath = (Tools.directory.map { [$0.appendingPathComponent("bin").path] } ?? []) + searchPath
         self.vmDirectory = vmDirectory
     }
 
@@ -114,7 +115,8 @@ public struct Doctor {
 
     /// The FreeRDP 3 client to use; the SDL one needs no X server.
     public var freeRDPClient: String? {
-        ["sdl-freerdp3", "sdl3-freerdp", "sdl-freerdp", "xfreerdp3", "xfreerdp"].lazy.compactMap(which).first
+        if let bundled = Tools.freeRDP { return bundled }
+        return ["sdl-freerdp3", "sdl3-freerdp", "sdl-freerdp", "xfreerdp3", "xfreerdp"].lazy.compactMap(which).first
     }
 
     func which(_ tool: String) -> String? {

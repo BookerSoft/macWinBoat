@@ -37,6 +37,20 @@ should live and which disc to use, installs Windows by itself and adds its apps
 to your Mac. It also puts a sailboat in the menu bar that starts and shuts down
 Windows. If Windows is already installed, setup keeps it.
 
+## A self-contained app
+
+```bash
+brew install qemu swtpm freerdp samba
+scripts/build-app.sh
+```
+
+This makes `dist/macWinBoat.app` (Apple silicon only, about 300 MB), with its
+own copies of QEMU, swtpm, FreeRDP and Samba and every library they load, so it
+runs on Macs without Homebrew. Opening it puts the sailboat in the menu bar;
+choose Set Up Windows there. It is signed only for this Mac: on another Mac,
+right-click it and choose Open the first time. The licences and source links of
+the included software are in `Contents/Resources/Licenses`.
+
 ## Other commands
 
 ```bash

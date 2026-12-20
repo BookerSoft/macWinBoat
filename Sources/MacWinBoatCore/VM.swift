@@ -18,9 +18,9 @@ public struct VM: Sendable {
     }
 
     public let directory: URL
-    public var qemuBinary = "/opt/homebrew/bin/qemu-system-aarch64"
-    public var qemuImg = "/opt/homebrew/bin/qemu-img"
-    public var swtpm = "/opt/homebrew/bin/swtpm"
+    public var qemuBinary = Tools.qemu
+    public var qemuImg = Tools.qemuImg
+    public var swtpm = Tools.swtpm
     public var diskSizeGB = 64
 
     public init(directory: URL = Paths.vmDirectory) { self.directory = directory }
@@ -155,7 +155,7 @@ public struct VM: Sendable {
 
     /// QEMU's UEFI image, from wherever Homebrew put it.
     public static var firmwareCode: String {
-        Paths.firmwareCode(forQEMUAt: "/opt/homebrew/bin/qemu-system-aarch64")
+        Paths.firmwareCode(forQEMUAt: Tools.qemu)
             ?? "/opt/homebrew/share/qemu/edk2-aarch64-code.fd"
     }
 

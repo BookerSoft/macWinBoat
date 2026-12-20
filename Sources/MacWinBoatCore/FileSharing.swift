@@ -18,8 +18,8 @@ public struct FileSharing: Sendable {
     /// Samba's own files, such as the password hash. Outside the home folder:
     /// inside it, the sandbox would have to let Samba, and so Windows, at them.
     public let state: URL
-    public var smbd = "/opt/homebrew/sbin/samba-dot-org-smbd"
-    public var pdbedit = "/opt/homebrew/bin/pdbedit"
+    public var smbd = Tools.smbd
+    public var pdbedit = Tools.pdbedit
 
     public init(directory: URL = Paths.appSupport.appendingPathComponent("smb", isDirectory: true),
                 state: URL = FileSharing.defaultState) {
@@ -53,6 +53,8 @@ public struct FileSharing: Sendable {
     /// The addition to QEMU's user network, or nil without Samba.
     public var forwarding: String? {
         // A comma ends a QEMU option unless doubled.
+        // Samba's program name is in this command, and stays the same when an
+        // update moves Samba, so `disconnect` can find the processes.
         isInstalled ? "guestfwd=tcp:\(Self.address):445-cmd:" + command.replacingOccurrences(of: ",", with: ",,") : nil
     }
 

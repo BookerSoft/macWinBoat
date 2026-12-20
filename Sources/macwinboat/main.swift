@@ -109,6 +109,9 @@ func syncApps() throws -> (written: [String], removed: [String]) {
     return app.url
 }
 
+// An app that carries its own QEMU, FreeRDP and Samba lets its copies use them.
+Tools.registerOwn()
+
 if Bundle.main.object(forInfoDictionaryKey: Launchers.menuBarKey) != nil { MenuBar.run() }
 
 // Inside a launcher app: open the Windows program through the helper, then stay
@@ -294,6 +297,17 @@ case "dock-app":
 
 case "menu-bar", "setup":
     do { print("Started \(try installMenuBar(arguments: command == "setup" ? ["--setup"] : []).path)") } catch { fail("\(error)") }
+
+case "bundle-app":
+    // Used by scripts/build-app.sh, which then adds the tools.
+    guard let folder = rest.first, rest.count == 1 else { fail("usage: macwinboat bundle-app FOLDER") }
+    do {
+        let menu = Launchers.menuBarApp
+        let app = AppBundle(name: "macWinBoat", directory: URL(fileURLWithPath: folder, isDirectory: true), hidden: true,
+                            extraInfo: [Launchers.menuBarKey: "1"], identifier: menu.identifier)
+        try app.write(executable: Bundle.main.executablePath ?? CommandLine.arguments[0], library: DockBridge.library)
+        print(app.url.path)
+    } catch { fail("\(error)") }
 
 case "sync-apps":
     do {

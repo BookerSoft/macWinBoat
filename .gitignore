@@ -7,3 +7,4 @@ xcuserdata/
 *.qcow2
 *.iso
 *.fd
+/dist

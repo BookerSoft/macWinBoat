@@ -142,6 +142,13 @@ public struct AppSession: Sendable {
         // FreeRDP puts its FIFO here.
         var environment = ProcessInfo.processInfo.environment
         environment["XDG_RUNTIME_DIR"] = runtimeDirectory.path
+        // The client is copied into its own bundle, away from the app's
+        // libraries, and FreeRDP loads its sound and other plug-ins by name.
+        // Only as a fallback: before the system's own, it would replace macOS
+        // libraries that have the same names, such as libz.
+        if let libraries = Tools.libraryDirectory {
+            environment["DYLD_FALLBACK_LIBRARY_PATH"] = libraries.path + ":/usr/local/lib:/usr/lib"
+        }
         if bridge != nil {
             environment["DYLD_INSERT_LIBRARIES"] = bundle.library.path
             environment["SDL_MAC_BACKGROUND_APP"] = "1"

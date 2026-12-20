@@ -267,6 +267,59 @@ import Testing
         }
     }
 
+    /// Runs real commands inside the real sandbox.
+    @Test func sandboxBlocksPrivateItems() throws {
+        try withHome { home, shared in
+            let fm = FileManager.default
+            for file in [".ssh/id", "Library/mail", "vms/windows/credentials.json", "Documents/ok"] {
+                try "text".write(to: home.appendingPathComponent(file), atomically: true, encoding: .utf8)
+            }
+            try fm.createDirectory(at: home.appendingPathComponent("Documents/app/Library"), withIntermediateDirectories: true)
+            try fm.createSymbolicLink(atPath: home.appendingPathComponent("Documents/link").path,
+                                      withDestinationPath: home.appendingPathComponent(".ssh").path)
+            let profile = try FileSharing.sandboxProfile(for: shared, config: home.appendingPathComponent("Library/smb/smb.conf"))
+            func works(_ command: String, _ path: String) throws -> Bool {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+                p.arguments = ["-p", profile, command, home.appendingPathComponent(path).path]
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                try p.run()
+                p.waitUntilExit()
+                return p.terminationStatus == 0
+            }
+            for path in ["note.txt", "Documents/ok"] { #expect(try works("/bin/cat", path), "\(path)") }
+            #expect(try works("/usr/bin/touch", "new.txt"))
+            #expect(try works("/bin/mkdir", ".::TMPNAME:D:1:new")) // how Samba makes folders
+            #expect(try works("/usr/bin/touch", "Documents/app/Library/.file"))
+            for path in [".ssh/id", "Library/mail", "LIBRARY/mail", "vms/windows/credentials.json", "Documents/link/id"] {
+                #expect(try !works("/bin/cat", path), "\(path)")
+            }
+            for path in [".zshrc", "Library/new", "Applications/new"] { #expect(try !works("/usr/bin/touch", path), "\(path)") }
+        }
+    }
+
+    /// With its settings in the hidden Library folder, as on a real Mac.
+    @Test(.enabled(if: FileSharing().isInstalled)) func sambaAnswers() throws {
+        try withHome { home, shared in
+            let sharing = FileSharing(directory: home.appendingPathComponent("Library/smb"),
+                                      state: FileManager.default.temporaryDirectory.appendingPathComponent("mwb-\(getpid())"))
+            defer { try? FileManager.default.removeItem(at: sharing.state) }
+            #expect(!sharing.answers())
+            try sharing.prepare(shared, username: "boat", password: "test only")
+            #expect(sharing.answers())
+        }
+    }
+
+    @Test func fileSharingCommandSurvivesSpacesAndCommas() {
+        let sharing = FileSharing(directory: URL(fileURLWithPath: "/tmp/a b,c"))
+        #expect(sharing.command.contains("-f '/tmp/a b,c/sandbox.sb'"))
+        if let forwarding = sharing.forwarding {
+            #expect(forwarding.hasPrefix("guestfwd=tcp:10.0.2.4:445-cmd:"))
+            #expect(forwarding.contains("/tmp/a b,,c/smb.conf"))
+        }
+    }
+
     @Test func refusesFoldersThatHoldSecrets() throws {
         try withHome { home, _ in
             func problem(_ url: URL) -> String? {

@@ -71,7 +71,16 @@ so QEMU + HVF (the same stack UTM uses) is the starting point.
    Packaged apps (Settings, Windows Security) have no Start Menu shortcut and
    share one frame program, so they are listed with `Get-StartApps`, opened
    through `shell:AppsFolder` and matched to their windows by app id.
-9. **Setup window** (`SetupModel`, `SetupView`, `SetupMedia`). Runs in the menu
+9. **Mac folder** (`FileSharing`). The chosen folder is served by Samba as
+   `\\10.0.2.4\Mac` and gets a drive letter, normally M:. QEMU starts one Samba
+   per connection (`guestfwd=...-cmd:`), so no port is open on the Mac. A macOS
+   sandbox profile denies the home folder's hidden items, `Library`,
+   `Applications` and the VM. Windows signs in with its own account. Remote
+   desktop's drive sharing (`\\tsclient\Mac`) took 3 to 6 MB/s for writes,
+   because Windows splits files into 1600-byte pieces; it is still used when
+   Samba is missing or doesn't answer. Samba's database lives outside the home
+   folder, where the sandbox can't hide it from Samba.
+10. **Setup window** (`SetupModel`, `SetupView`, `SetupMedia`). Runs in the menu
    bar app. It reads the edition and processor type from the disc image, checks
    the driver download against a fixed checksum, and follows the installer
    through screenshots. A file named `installing` marks an unfinished install,

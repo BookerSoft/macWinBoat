@@ -27,7 +27,7 @@ You need an Apple silicon Mac, [Homebrew](https://brew.sh), Xcode's command line
 tools and about 64 GB of free space.
 
 ```bash
-brew install freerdp
+brew install freerdp samba
 swift build
 .build/debug/macwinboat setup
 ```

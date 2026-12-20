@@ -35,11 +35,16 @@ public struct AppSession: Sendable {
 
         // Also while a session runs, so that new items in the home folder show up.
         let shared = SharedFolder.chosen
-        let drive = try shared?.prepare()
+        // Samba if this VM was started with it, or else the slower remote desktop way.
+        var samba = VM().hasFileSharing && shared != nil
+        if samba, let shared { try FileSharing().prepare(shared, username: rdp.username, password: password) }
 
         let outcome: Outcome
         let fifo: Int32
-        if let running = connectFIFO() {
+        let running = connectFIFO()
+        if running == nil, samba { samba = FileSharing().answers() }
+        let drive = samba ? nil : try shared?.prepare()
+        if let running {
             (fifo, outcome) = (running, .joinedSession)
         } else {
             // Connecting takes seconds, but once it hung right after signing in.
@@ -48,6 +53,7 @@ public struct AppSession: Sendable {
                 ?? start(rdp, password: password, client: client, shared: shared, drive: drive, timeout: timeout)
                 ?? { throw VM.VMError.failed("Windows did not answer; see \(logFile.path)") }()
             outcome = .startedSession
+            if samba { try connectMacDrive(username: rdp.username, through: fifo) }
         }
         defer { close(fifo) }
 
@@ -63,6 +69,16 @@ public struct AppSession: Sendable {
             }
         }
         return outcome
+    }
+
+    /// Gives the Mac folder its drive letter, without waiting for it.
+    private func connectMacDrive(username: String, through fifo: Int32) throws {
+        try FileSharing.mapScript.write(to: shareDirectory.appendingPathComponent("mac-drive.ps1"), atomically: true, encoding: .utf8)
+        let powershell = RDPFile(
+            username: username, program: #"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"#, name: "macWinBoat drive",
+            arguments: #"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \\tsclient\\#(Self.shareName)\mac-drive.ps1"#)
+        try Self.send(Self.launchMessage(for: powershell), to: fifo)
+        Thread.sleep(forTimeInterval: 0.5) // keeps it apart from the next message
     }
 
     var logSize: UInt64 {

@@ -8,7 +8,7 @@ commands:
   setup                       Open the setup window: install Windows step by step
   doctor                      Check this Mac for everything macWinBoat needs
   set-vm-dir PATH             Store the VM's disk and state in PATH (e.g. an external volume)
-  share-folder PATH|off       Let Windows apps use a Mac folder, as \\\\tsclient\\Mac. For your home
+  share-folder PATH|off       Let Windows apps use a Mac folder, as drive M:. For your home
                               folder, hidden items, Library and Applications are left out
   create --drivers PATH [--user NAME] [--edition pro|ltsc-eval]
                               Create the VM disk and answer ISO. PATH is a mounted virtio-win ISO
@@ -169,8 +169,20 @@ case "share-folder":
             settings.sharedFolder = shared.folder.path
         }
         try settings.save()
-        print(settings.sharedFolder.map { "Windows apps can use \($0) as \\\\tsclient\\\(SharedFolder.shareName)" } ?? "No Mac folder is shared")
-        print("This takes effect the next time macWinBoat connects to Windows")
+        let vm = VM()
+        if vm.hasFileSharing {
+            if let shared = SharedFolder.chosen {
+                let credentials = try vm.loadCredentials()
+                try FileSharing().prepare(shared, username: credentials.username, password: credentials.password)
+                FileSharing().disconnect()
+            } else {
+                try FileSharing().disable()
+            }
+        } else if settings.sharedFolder == nil {
+            try FileSharing().disable()
+        }
+        print(settings.sharedFolder.map { "Windows apps can use \($0), normally as drive M:" } ?? "No Mac folder is shared")
+        print("A folder shared for the first time appears the next time macWinBoat connects to Windows")
     } catch { fail("\(error)") }
 
 case "qemu-args":
@@ -185,7 +197,8 @@ case "qemu-args":
         tpmSocket: o["tpm"],
         cpus: o["cpus"].flatMap(Int.init) ?? 4,
         memoryMiB: o["memory"].flatMap(Int.init) ?? 8192,
-        headless: o["display"] == nil
+        headless: o["display"] == nil,
+        fileSharing: FileSharing().forwarding
     )
     print(config.shellCommand)
 

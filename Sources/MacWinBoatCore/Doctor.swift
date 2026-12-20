@@ -55,6 +55,11 @@ public struct Doctor {
             name: "FreeRDP", status: freerdp == nil ? .warn : .ok,
             detail: freerdp ?? "not found; needed to show Windows apps as Mac windows. Run `brew install freerdp`"))
 
+        let samba = FileSharing().isInstalled
+        checks.append(Check(
+            name: "Samba", status: samba ? .ok : .warn,
+            detail: samba ? FileSharing().smbd : "not found; without it, saving to the Mac folder is slow. Run `brew install samba`"))
+
         let xquartz = FileManager.default.fileExists(atPath: "/Applications/Utilities/XQuartz.app")
         checks.append(Check(
             name: "XQuartz", status: xquartz ? .ok : .warn,
@@ -70,6 +75,7 @@ public struct Doctor {
         if which("qemu-system-aarch64").flatMap(Paths.firmwareCode(forQEMUAt:)) == nil { missing.append("qemu") }
         if which("swtpm") == nil { missing.append("swtpm") }
         if freeRDPClient == nil { missing.append("freerdp") }
+        if !FileSharing().isInstalled { missing.append("samba") }
         return missing
     }
 

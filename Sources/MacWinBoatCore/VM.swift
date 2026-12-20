@@ -140,8 +140,15 @@ public struct VM: Sendable {
             tpmSocket: tpmSocket.path,
             headless: headless,
             qmpSocket: qmpSocket.path,
-            pidFile: qemuPidFile.path
+            pidFile: qemuPidFile.path,
+            fileSharing: FileSharing().forwarding
         )
+    }
+
+    /// Exists if the running QEMU can pass Windows' file requests to Samba.
+    var fileSharingMarker: URL { file("file-sharing") }
+    public var hasFileSharing: Bool {
+        isRunning && FileManager.default.fileExists(atPath: fileSharingMarker.path) && FileSharing().isInstalled
     }
 
     public var isRunning: Bool { livePid(from: qemuPidFile, of: qemuBinary) != nil }
@@ -162,7 +169,7 @@ public struct VM: Sendable {
         guard exists else { throw VMError.missing("VM disk; run `macwinboat create` first") }
         guard !isRunning else { throw VMError.failed("the VM is already running") }
         let fm = FileManager.default
-        for stale in [qmpSocket, tpmSocket] where fm.fileExists(atPath: stale.path) {
+        for stale in [qmpSocket, tpmSocket, fileSharingMarker] where fm.fileExists(atPath: stale.path) {
             try? fm.removeItem(at: stale)
         }
         if livePid(from: tpmPidFile, of: swtpm) == nil {
@@ -174,6 +181,7 @@ public struct VM: Sendable {
         }
         let config = qemuConfig(installISO: installISO, firmwareCode: firmwareCode, headless: headless)
         try run(config.qemuBinary, config.arguments + ["-D", logFile.path])
+        if config.fileSharing != nil { try Data().write(to: fileSharingMarker) }
     }
 
     /// Asks Windows to shut down (ACPI power button), or kills QEMU if `force`.

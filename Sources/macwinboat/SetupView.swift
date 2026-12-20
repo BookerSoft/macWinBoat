@@ -36,7 +36,8 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("macWinBoat runs Windows in the background and shows each Windows app in its own Mac window. This sets it up step by step.")
             ForEach([("qemu", "QEMU", "runs Windows"), ("swtpm", "swtpm", "the security chip Windows 11 asks for"),
-                     ("freerdp", "FreeRDP", "shows Windows apps as Mac windows")], id: \.0) { package, name, purpose in
+                     ("freerdp", "FreeRDP", "shows Windows apps as Mac windows"),
+                     ("samba", "Samba", "lets Windows apps use your Mac files")], id: \.0) { package, name, purpose in
                 let found = !model.missing.contains(package)
                 Label {
                     Text("\(Text(name).bold()): \(purpose)\(found ? "" : " (missing)")")

@@ -65,6 +65,13 @@ public struct SharedFolder: Sendable {
         }
     }
 
+    /// Everything else in the home folder, except names that start with a dot.
+    func privateItems() throws -> [String] {
+        let visible = Set(try homeItems().map(\.lastPathComponent))
+        let all = try FileManager.default.contentsOfDirectory(atPath: home.path)
+        return Set(all).union(["Library", "Applications"]).filter { !$0.hasPrefix(".") && !visible.contains($0) }.sorted()
+    }
+
     /// Brings the links up to date and returns the path to share.
     public func prepare() throws -> String {
         if let problem { throw VM.VMError.failed("cannot share the Mac folder: \(problem)") }

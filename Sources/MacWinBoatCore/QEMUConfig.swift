@@ -24,6 +24,8 @@ public struct QEMUConfig: Sendable, Equatable {
     public var qmpSocket: String?
     /// When set, QEMU detaches and writes its pid here.
     public var pidFile: String?
+    /// Extra option for the user network, see `FileSharing.forwarding`.
+    public var fileSharing: String?
 
     public init(
         qemuBinary: String = "qemu-system-aarch64",
@@ -39,7 +41,8 @@ public struct QEMUConfig: Sendable, Equatable {
         agentHostPort: Int = 17148,
         headless: Bool = true,
         qmpSocket: String? = nil,
-        pidFile: String? = nil
+        pidFile: String? = nil,
+        fileSharing: String? = nil
     ) {
         self.qemuBinary = qemuBinary
         self.firmwareCode = firmwareCode
@@ -55,6 +58,7 @@ public struct QEMUConfig: Sendable, Equatable {
         self.headless = headless
         self.qmpSocket = qmpSocket
         self.pidFile = pidFile
+        self.fileSharing = fileSharing
     }
 
     /// The arguments after the QEMU binary.
@@ -82,7 +86,8 @@ public struct QEMUConfig: Sendable, Equatable {
             "-device", "nvme,drive=disk0,serial=macwinboat0,bootindex=0",
             "-netdev", "user,id=net0,"
                 + "hostfwd=tcp:127.0.0.1:\(rdpHostPort)-:3389,"
-                + "hostfwd=tcp:127.0.0.1:\(agentHostPort)-:7148",
+                + "hostfwd=tcp:127.0.0.1:\(agentHostPort)-:7148"
+                + (fileSharing.map { "," + $0 } ?? ""),
             // e1000-class NICs have no in-box Arm driver; virtio-net needs the
             // virtio-win driver, which the unattended install adds at first logon.
             "-device", "virtio-net-pci,netdev=net0",

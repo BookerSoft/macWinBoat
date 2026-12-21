@@ -165,6 +165,8 @@ public struct VM: Sendable {
             installISO: installISO,
             answerISO: installISO == nil ? nil : answerISO.path,
             tpmSocket: tpmSocket.path,
+            cpus: Platform.vmSize().cpus,
+            memoryMiB: Platform.vmSize().memoryMiB,
             headless: headless,
             qmpSocket: qmpSocket.path,
             pidFile: qemuPidFile.path,

@@ -205,8 +205,8 @@ case "qemu-args":
         installISO: o["iso"],
         answerISO: o["answer"],
         tpmSocket: o["tpm"],
-        cpus: o["cpus"].flatMap(Int.init) ?? 4,
-        memoryMiB: o["memory"].flatMap(Int.init) ?? 8192,
+        cpus: o["cpus"].flatMap(Int.init) ?? Platform.vmSize().cpus,
+        memoryMiB: o["memory"].flatMap(Int.init) ?? Platform.vmSize().memoryMiB,
         headless: o["display"] == nil,
         fileSharing: FileSharing().forwarding
     )

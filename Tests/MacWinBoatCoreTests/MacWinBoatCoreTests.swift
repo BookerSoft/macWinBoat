@@ -435,6 +435,14 @@ import Testing
         #expect(disc.with(key: "abcde-12345").edition.productKey == "ABCDE-12345")
     }
 
+    @Test func sizesWindowsToTheMac() {
+        let gb: UInt64 = 1 << 30
+        #expect(Platform.vmSize(memoryBytes: 8 * gb, processors: 4) == (cpus: 3, memoryMiB: 4096))   // Mac mini 2018, base
+        #expect(Platform.vmSize(memoryBytes: 16 * gb, processors: 6) == (cpus: 4, memoryMiB: 8192))
+        #expect(Platform.vmSize(memoryBytes: 64 * gb, processors: 12) == (cpus: 4, memoryMiB: 8192))
+        #expect(Platform.vmSize(memoryBytes: 12 * gb, processors: 2) == (cpus: 2, memoryMiB: 6144))
+    }
+
     @Test func intelMacsRunAnIntelPC() {
         var config = QEMUConfig(platform: .intel, firmwareCode: "/fw/x.fd", firmwareVars: "/vm/v.fd",
                                 diskImage: "/vm/w.qcow2", tpmSocket: "/vm/tpm.sock")

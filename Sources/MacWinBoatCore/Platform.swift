@@ -43,6 +43,16 @@ public enum Platform: String, Sendable, CaseIterable {
                                           : "https://www.microsoft.com/software-download/windows11")!
     }
 
+    /// Processors and memory for Windows that leave the Mac enough of both:
+    /// at most 4 processors and 8 GB, at most half the Mac's memory (at
+    /// least 4 GB, Windows 11's minimum), and one processor kept for the Mac.
+    /// An 8 GB Mac giving Windows all 8 GB would swap until both crawl.
+    public static func vmSize(memoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory,
+                              processors: Int = ProcessInfo.processInfo.activeProcessorCount) -> (cpus: Int, memoryMiB: Int) {
+        let half = Int(memoryBytes / 2 / 1_048_576)
+        return (cpus: max(2, min(4, processors - 1)), memoryMiB: max(4096, min(8192, half)))
+    }
+
     /// Whether the Mac can run virtual machines at full speed.
     public var hasHypervisor: Bool {
         var value: Int32 = 0

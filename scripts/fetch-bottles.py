@@ -6,13 +6,17 @@ It takes the newest version of each package that Homebrew built for macOS 14
 Sonoma, so the app runs on Sonoma and newer, then every library those builds
 were made with, at the exact versions recorded in each bottle.
 
-Usage: fetch-bottles.py intel|arm FOLDER
+Usage: fetch-bottles.py intel|arm FOLDER [NAME=VERSION...]
+
+NAME=VERSION picks an older version of one of the four programs, such as
+qemu=10.0.3.
 """
-import json, os, shutil, subprocess, sys, tarfile, urllib.request
+import json, os, re, shutil, subprocess, sys, tarfile, urllib.request
 
 KIND, ROOT = sys.argv[1], os.path.abspath(sys.argv[2])
 TAG = {'intel': 'sonoma', 'arm': 'arm64_sonoma'}[KIND]
 TOP = ['qemu', 'swtpm', 'freerdp', 'samba']
+PINS = dict(arg.split('=', 1) for arg in sys.argv[3:])
 REGISTRY = 'https://ghcr.io/v2/homebrew/core'
 CACHE = os.path.join(ROOT, 'downloads')
 CELLAR = os.path.join(ROOT, 'Cellar')
@@ -69,14 +73,14 @@ def tags_for(dep):
     rebuild = dep.get('bottle_rebuild', 0)
     return [f'{version}-{rebuild}', version] if rebuild else [version]
 
+def tab(manifests):
+    return json.loads(ours(manifests)['annotations']['sh.brew.tab'])
+
 def fetch(name, manifests):
     entry = ours(manifests)
-    if not entry:
-        raise SystemExit(f'no {TAG} build of {name}')
     a = entry['annotations']
     licenses[name] = a.get('sh.brew.license') or ''
     digest = a['sh.brew.bottle.digest']
-    tab = json.loads(a['sh.brew.tab'])
     path = os.path.join(CACHE, f'{name}--{digest[:16]}.tar.gz')
     if not os.path.exists(path):
         with get(f'{REGISTRY}/{repo(name)}/blobs/sha256:{digest}', token(name)) as r, open(path + '.part', 'wb') as f:
@@ -94,31 +98,49 @@ def fetch(name, manifests):
     if os.path.lexists(link):
         os.remove(link)
     os.symlink(os.path.join(CELLAR, top, version), link)
-    return tab.get('runtime_dependencies') or []
+
+def version_key(version):
+    return [int(p) if p.isdigit() else p for p in re.split(r'[._-]', version)]
 
 def main():
     os.makedirs(CACHE, exist_ok=True)
     for d in ('Cellar', 'opt'):
         shutil.rmtree(os.path.join(ROOT, d), ignore_errors=True)
     os.makedirs(CELLAR)
-    done, wanted = {}, {}
+    # First decide every package's version without downloading: a library
+    # several packages need gets the newest version any of them was built
+    # with, since newer libraries keep working with older programs.
+    chosen = {}     # name -> (pkg_version, tag, manifests)
+    queue = []
     for name in TOP:
-        tag, manifests = newest_with_bottle(name)
-        done[name] = tag
-        for dep in fetch(name, manifests):
-            wanted.setdefault(dep['full_name'], dep)
-    while set(wanted) - set(done):
-        for name in sorted(set(wanted) - set(done)):
-            dep = wanted[name]
-            for tag in tags_for(dep):
-                manifests = index(name, tag)
-                if manifests and ours(manifests):
-                    break
-            else:
-                raise SystemExit(f'no {TAG} build of {name} {dep["pkg_version"]}')
-            done[name] = tag
-            for more in fetch(name, manifests):
-                wanted.setdefault(more['full_name'], more)
+        if name in PINS:
+            manifests = index(name, PINS[name])
+            if not (manifests and ours(manifests)):
+                raise SystemExit(f'Homebrew has no {TAG} build of {name} {PINS[name]}')
+            tag = PINS[name]
+        else:
+            tag, manifests = newest_with_bottle(name)
+        chosen[name] = (tag.split('-')[0], tag, manifests)
+        queue += tab(manifests).get('runtime_dependencies') or []
+    while queue:
+        dep = queue.pop(0)
+        # Older bottles record only version and revision.
+        if 'pkg_version' not in dep:
+            dep['pkg_version'] = dep['version'] + (f"_{dep['revision']}" if dep.get('revision') else '')
+        name, version = dep['full_name'], dep['pkg_version']
+        if name in chosen and version_key(chosen[name][0]) >= version_key(version):
+            continue
+        for tag in tags_for(dep):
+            manifests = index(name, tag)
+            if manifests and ours(manifests):
+                break
+        else:
+            raise SystemExit(f'no {TAG} build of {name} {version}')
+        chosen[name] = (version, tag, manifests)
+        queue += tab(manifests).get('runtime_dependencies') or []
+    for name, (_, _, manifests) in sorted(chosen.items()):
+        fetch(name, manifests)
+    done = {name: tag for name, (_, tag, _) in chosen.items()}
     # What each package is, for the licence list (see licenses.py).
     packages = {}
     for name, tag in done.items():

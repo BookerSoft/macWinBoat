@@ -331,7 +331,7 @@ case "diagnose":
     do {
         let qmp = try vm.qmp()
         print("Status: \(String(describing: try qmp.execute("query-status")))")
-        print("Accelerator: \(String(describing: try qmp.execute("query-accelerators")))")
+        print("Accelerator: \((try? qmp.execute("query-accelerators")).map { String(describing: $0) } ?? "not reported by this QEMU (it was started with -accel hvf only)")")
         for info in ["info registers", "info pic", "info mtree -f"] {
             let out = (try? qmp.execute("human-monitor-command", arguments: ["command-line": info])) as? String ?? "?"
             print("\(info):\n\(out.split(separator: "\n").prefix(info == "info registers" ? 12 : 30).joined(separator: "\n"))")

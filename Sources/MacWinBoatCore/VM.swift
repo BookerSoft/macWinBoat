@@ -242,7 +242,13 @@ public struct VM: Sendable {
     func checkAccelerated() throws {
         var answer: [String: Any]?
         for _ in 0..<20 where answer == nil {
-            answer = (try? qmp().execute("query-accelerators")) as? [String: Any]
+            do {
+                answer = try qmp().execute("query-accelerators") as? [String: Any]
+            } catch QMPClient.QMPError.qemu(let message) where message.contains("not been found") {
+                // QEMU before 10.1 can't say. It was started with only
+                // -accel hvf and would have refused to start without it.
+                answer = ["enabled": "hvf"]
+            } catch {}
             if answer == nil { Thread.sleep(forTimeInterval: 0.5) }
         }
         guard let answer else {

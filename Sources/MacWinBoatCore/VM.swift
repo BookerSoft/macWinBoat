@@ -213,6 +213,25 @@ public struct VM: Sendable {
         let config = qemuConfig(installISO: installISO, firmwareCode: firmwareCode, headless: headless)
         try run(config.qemuBinary, config.arguments + ["-D", logFile.path])
         if config.fileSharing != nil { try Data().write(to: fileSharingMarker) }
+        try checkAccelerated()
+    }
+
+    /// Makes sure Windows runs on the Mac's hypervisor, not in QEMU's much
+    /// slower emulation, and that QEMU answers at all. Stops it otherwise.
+    func checkAccelerated() throws {
+        var answer: [String: Any]?
+        for _ in 0..<20 where answer == nil {
+            answer = (try? qmp().execute("query-accelerators")) as? [String: Any]
+            if answer == nil { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        guard let answer else {
+            try? stop(force: true)
+            throw VMError.failed("QEMU started but doesn't respond, so it was stopped. Run `macWinBoat diagnose` and send the result.")
+        }
+        guard answer["enabled"] as? String == "hvf" else {
+            try? stop(force: true)
+            throw VMError.failed("QEMU isn't using the Mac's hypervisor (it uses \(answer["enabled"] ?? "?")), so Windows would be far too slow. It was stopped.")
+        }
     }
 
     /// Asks Windows to shut down (ACPI power button), or kills QEMU if `force`.

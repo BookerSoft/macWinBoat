@@ -32,7 +32,8 @@ PROGRAMS = {
 }
 # FreeRDP loads its channel plug-ins (sound, drives...) by file name.
 PLUGINS = [real(os.path.join(opt('freerdp'), 'lib/freerdp3', f))
-           for f in sorted(os.listdir(opt('freerdp') + '/lib/freerdp3')) if f.endswith('.dylib')]
+           for f in sorted(os.listdir(opt('freerdp') + '/lib/freerdp3')) if f.endswith('.dylib')
+           ] if os.path.isdir(opt('freerdp') + '/lib/freerdp3') else []  # built in when built from source
 QEMU_DATA = {'arm': ['edk2-aarch64-code.fd', 'edk2-arm-vars.fd', 'efi-virtio.rom', 'keymaps'],
              'intel': ['edk2-x86_64-code.fd', 'edk2-i386-vars.fd', 'efi-e1000e.rom', 'vgabios-stdvga.bin',
                        'bios-256k.bin', 'kvmvapic.bin', 'linuxboot_dma.bin', 'keymaps']}[KIND]

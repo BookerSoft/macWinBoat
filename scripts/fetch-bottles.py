@@ -21,7 +21,7 @@ REGISTRY = 'https://ghcr.io/v2/homebrew/core'
 CACHE = os.path.join(ROOT, 'downloads')
 CELLAR = os.path.join(ROOT, 'Cellar')
 
-def get(url, token=None, accept=None):
+def get_once(url, token=None, accept=None):
     request = urllib.request.Request(url)
     if token:
         request.add_header('Authorization', 'Bearer ' + token)
@@ -34,6 +34,18 @@ def repo(name):
     return name.replace('@', '/').replace('+', 'x')
 
 tokens, licenses = {}, {}
+def get(url, token=None, accept=None):
+    """Like get_once, but reads the whole answer, retrying cut-off downloads."""
+    import io, http.client, time
+    for attempt in range(5):
+        try:
+            with get_once(url, token, accept) as r:
+                return io.BytesIO(r.read())
+        except (http.client.IncompleteRead, ConnectionError, TimeoutError) as e:
+            if attempt == 4:
+                raise
+            time.sleep(2 * (attempt + 1))
+
 def token(name):
     if name not in tokens:
         url = f'https://ghcr.io/token?scope=repository:homebrew/core/{repo(name)}:pull'

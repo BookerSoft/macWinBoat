@@ -20,6 +20,8 @@ prepare() { # kind -> fetches packages and builds macWinBoat for that kind of Ma
     # QEMU 11.1 got stuck on a Mac mini 2018; Intel Macs keep QEMU 10.0.
     pins=""; [ "$1" = intel ] && pins="qemu=10.0.3"
     python3 -I scripts/fetch-bottles.py "$1" "$WORK/$1" $pins
+    # FreeRDP from source: the bottles are too old for /app:command-pipe.
+    sh scripts/build-freerdp.sh "$1" "$WORK/$1"
     MWB_DEPS="$PWD/$WORK/$1" swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build/app-$1"
     cp ".build/app-$1/release/libDockBridge.dylib" "$WORK/DockBridge-$1.dylib"
 }

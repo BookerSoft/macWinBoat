@@ -36,6 +36,8 @@ with open(os.path.join(OUT, 'README.md'), 'w') as f:
             'macWinBoat includes these programs and libraries, unchanged, as built by Homebrew\n'
             '(https://brew.sh). Apple silicon and Intel Macs use separate builds, so some\n'
             'packages are listed twice. Each folder here holds a package\'s licence files.\n'
+            'FreeRDP is the exception: macWinBoat builds it from its unchanged source,\n'
+            'without its X11, server and FFmpeg parts.\n'
             'The source code of each version is at the link in the table; Homebrew\'s build\n'
             'recipes are at https://github.com/Homebrew/homebrew-core. Programs under the GPL\n'
             'or LGPL, such as QEMU and Samba, are covered by those licences, not by\n'

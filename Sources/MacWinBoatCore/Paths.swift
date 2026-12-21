@@ -8,6 +8,9 @@ public struct Settings: Codable, Sendable, Equatable {
     /// A Mac folder that Windows apps can use. Nothing is shared unless this is set.
     public var sharedFolder: String?
 
+    /// Seconds after logging in to the Mac before Windows starts; nil: it doesn't.
+    public var startWindowsAfterLogin: Int?
+
     public init(vmDirectory: String? = nil, sharedFolder: String? = nil) {
         self.vmDirectory = vmDirectory
         self.sharedFolder = sharedFolder

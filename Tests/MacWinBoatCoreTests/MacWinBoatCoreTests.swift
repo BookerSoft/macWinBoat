@@ -518,3 +518,13 @@ import Testing
                    kSecAttrService as String: "macWinBoat Windows password",
                    kSecAttrAccount as String: account] as CFDictionary)
 }
+
+@Test func remembersTheLoginDelay() throws {
+    let old = try JSONDecoder().decode(Settings.self, from: Data(#"{"vmDirectory":"/x"}"#.utf8))
+    #expect(old.startWindowsAfterLogin == nil)
+    var s = Settings(); s.startWindowsAfterLogin = 60
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("mwb-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try s.save(to: url)
+    #expect(Settings.load(from: url).startWindowsAfterLogin == 60)
+}

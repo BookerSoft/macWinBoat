@@ -1,5 +1,6 @@
 import AppKit
 import MacWinBoatCore
+import ServiceManagement
 
 /// The menu bar icon: Windows' state, Start, Shut Down and the app list.
 @MainActor
@@ -29,6 +30,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         showState()
         Task { await poll() }
+        startWindowsIfLoggingIn()
         // A drive that isn't connected is no reason to set up Windows again.
         let neverSetUp = Settings.load().vmDirectory == nil && !VM().exists
         if neverSetUp || CommandLine.arguments.contains("--setup") { setup.show() }
@@ -40,6 +42,82 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openSetup() { setup.show() }
+
+    // MARK: Login
+
+    /// Delays offered for starting Windows after logging in, in seconds.
+    private static let delays: [(String, Int?)] = [
+        ("Don't Start Windows", nil), ("Start Windows Right Away", 0), ("After 30 Seconds", 30),
+        ("After 1 Minute", 60), ("After 2 Minutes", 120), ("After 5 Minutes", 300)]
+
+    private func loginMenu() -> NSMenuItem {
+        let sub = NSMenu()
+        let open = NSMenuItem(title: "Open macWinBoat at Login", action: #selector(toggleOpenAtLogin), keyEquivalent: "")
+        open.target = self
+        open.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        sub.addItem(open)
+        sub.addItem(.separator())
+        let chosen = Settings.load().startWindowsAfterLogin
+        for (index, (title, delay)) in Self.delays.enumerated() {
+            let entry = NSMenuItem(title: title, action: #selector(chooseDelay), keyEquivalent: "")
+            entry.target = self
+            entry.tag = index
+            entry.state = delay == chosen ? .on : .off
+            sub.addItem(entry)
+        }
+        let item = NSMenuItem(title: "At Login", action: nil, keyEquivalent: "")
+        item.submenu = sub
+        return item
+    }
+
+    @objc private func toggleOpenAtLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+                // Windows can only start at login if macWinBoat opens then.
+                var settings = Settings.load()
+                settings.startWindowsAfterLogin = nil
+                try settings.save()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch { loginProblem(error) }
+    }
+
+    @objc private func chooseDelay(_ sender: NSMenuItem) {
+        var settings = Settings.load()
+        settings.startWindowsAfterLogin = Self.delays[sender.tag].1
+        do {
+            try settings.save()
+            if settings.startWindowsAfterLogin != nil, SMAppService.mainApp.status != .enabled {
+                try SMAppService.mainApp.register()
+            }
+        } catch { loginProblem(error) }
+    }
+
+    private func loginProblem(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "macWinBoat couldn't change its login setting"
+        alert.informativeText = "\(error.localizedDescription)\n\nYou can also add macWinBoat in System Settings > General > Login Items."
+        NSApp.activate()
+        alert.runModal()
+        if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+
+    /// Starts Windows after the chosen delay when macOS opened macWinBoat at login.
+    private func startWindowsIfLoggingIn() {
+        guard let delay = Settings.load().startWindowsAfterLogin else { return }
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = event?.eventID == kAEOpenApplication
+            && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        guard atLogin || ProcessInfo.processInfo.systemUptime < 300 else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(delay))
+            let vm = VM()
+            guard vm.exists, !vm.isInstalling, !vm.isRunning else { return }
+            work("Windows could not start") { try VM().startInstalled() }
+        }
+    }
 
     // MARK: State
 
@@ -103,6 +181,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         add(updatingApps ? "Updating App List…" : "Update App List",
             updatingApps || tracker.state != .running ? nil : #selector(updateApps))
+        menu.addItem(loginMenu())
         add("Set Up Windows…", #selector(openSetup))
         add("Quit Menu", #selector(quit)).toolTip = "Windows keeps running"
     }

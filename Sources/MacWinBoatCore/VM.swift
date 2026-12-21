@@ -7,6 +7,8 @@ public struct VM: Sendable {
     public struct Credentials: Codable, Sendable {
         public var username: String
         public var password: String
+        /// The password is the Mac's, kept in the Keychain (`password` is empty).
+        public var inKeychain: Bool?
     }
 
     public enum VMError: Error, CustomStringConvertible {
@@ -56,13 +58,17 @@ public struct VM: Sendable {
         guard let data = try? Data(contentsOf: credentialsFile) else {
             throw VMError.missing(credentialsFile.path)
         }
-        return try JSONDecoder().decode(Credentials.self, from: data)
+        var creds = try JSONDecoder().decode(Credentials.self, from: data)
+        if creds.inKeychain == true { creds.password = try Secrets.load(for: directory.path) }
+        return creds
     }
 
     /// Creates the disk, firmware variables, credentials and answer ISO.
     /// `driversSource` is a mounted virtio-win ISO; its Arm64 Windows 11 drivers
     /// are copied onto the answer ISO.
-    public func create(username: String, edition: Unattend.Edition, driversSource: URL,
+    /// `password` is the Mac's password to use for Windows too; without one,
+    /// Windows gets a random password.
+    public func create(username: String, password: String? = nil, edition: Unattend.Edition, driversSource: URL,
                        firmwareVarsTemplate: String) throws {
         let fm = FileManager.default
         guard !exists else { throw VMError.failed("a VM already exists at \(directory.path)") }
@@ -70,8 +76,14 @@ public struct VM: Sendable {
         try fm.createDirectory(at: tpmDirectory, withIntermediateDirectories: true)
 
         // Credentials, readable only by this user.
-        let creds = Credentials(username: username, password: randomPassword())
-        try JSONEncoder().encode(creds).write(to: credentialsFile, options: .atomic)
+        let creds = Credentials(username: username, password: password ?? randomPassword())
+        var saved = creds
+        if let password {
+            try Secrets.save(password, for: directory.path)
+            saved.password = ""
+            saved.inKeychain = true
+        }
+        try JSONEncoder().encode(saved).write(to: credentialsFile, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: credentialsFile.path)
 
         // UEFI variable store, a writable copy of QEMU's template.

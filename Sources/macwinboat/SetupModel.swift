@@ -34,6 +34,9 @@ final class SetupModel: ObservableObject {
     @Published var downloaded: Double?
     @Published var acceptsLicense = false
     @Published var sharesHome = false
+    /// Windows signs in with the Mac's password (checked, kept in the Keychain).
+    @Published var usesMacPassword = true
+    @Published var macPassword = ""
 
     @Published var step = ""
     @Published var screen: NSImage?
@@ -63,7 +66,7 @@ final class SetupModel: ObservableObject {
         case .requirements: missing.isEmpty
         case .location: folderProblem == nil
         case .windows: windows.map { !$0.with(key: productKey).needsKey } == true && drivers != nil
-        case .options: alreadyInstalled || acceptsLicense
+        case .options: alreadyInstalled || (acceptsLicense && (!usesMacPassword || !macPassword.isEmpty))
         case .install: false
         case .done: true
         }
@@ -207,6 +210,7 @@ final class SetupModel: ObservableObject {
         step = "Preparing the disk…"
         started = Date()
         let (windows, drivers, home) = (self.windows?.with(key: productKey), self.drivers, sharesHome)
+        let password = fresh && usesMacPassword ? macPassword : nil
         Task {
             do {
                 try await Task.detached {
@@ -219,9 +223,12 @@ final class SetupModel: ObservableObject {
                     }
                     if fresh {
                         guard let windows, let drivers else { throw VM.VMError.missing("the discs") }
+                        if let password, !Secrets.isMacPassword(password) {
+                            throw VM.VMError.failed("That isn't the password of your Mac account. Go back and type it again.")
+                        }
                         let template = VM.firmwareVarsTemplate
                         try DiskImage.mounted(drivers) { disc in
-                            try vm.create(username: "boat", edition: windows.edition, driversSource: disc,
+                            try vm.create(username: "boat", password: password, edition: windows.edition, driversSource: disc,
                                           firmwareVarsTemplate: template)
                         }
                         try Data().write(to: vm.installMarker)
@@ -263,6 +270,8 @@ final class SetupModel: ObservableObject {
                 launcherCount = try await Task.detached { () -> Int in
                     let count = try syncApps().written.count
                     try? FileManager.default.removeItem(at: vm.installMarker)
+                    // It holds the password in plain text and is only needed to install.
+                    try? FileManager.default.removeItem(at: vm.answerISO)
                     return count
                 }.value
                 page = .done

@@ -1,3 +1,4 @@
+import Security
 import Foundation
 import Testing
 @testable import MacWinBoatCore
@@ -507,3 +508,13 @@ import Testing
     }
 }
 
+
+@Test func keepsTheMacPasswordInTheKeychain() throws {
+    #expect(!Secrets.isMacPassword("definitely-not-the-password-\(UUID().uuidString)"))
+    let account = "test-\(UUID().uuidString)"
+    try Secrets.save("pa$$ word", for: account)
+    #expect(try Secrets.load(for: account) == "pa$$ word")
+    SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                   kSecAttrService as String: "macWinBoat Windows password",
+                   kSecAttrAccount as String: account] as CFDictionary)
+}

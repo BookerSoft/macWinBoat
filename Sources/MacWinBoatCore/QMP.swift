@@ -69,12 +69,24 @@ public final class QMPClient {
         try execute("send-key", arguments: ["keys": [["type": "qcode", "data": key]]])
     }
 
-    /// Types letters and digits as on a US keyboard, holding Shift for capitals.
+    /// Types text as on a US keyboard, holding Shift where needed.
     public func type(_ text: String) throws {
+        let plain: [Character: String] = [
+            "-": "minus", "=": "equal", "[": "bracket_left", "]": "bracket_right", "\\": "backslash",
+            ";": "semicolon", "'": "apostrophe", "`": "grave_accent", ",": "comma", ".": "dot",
+            "/": "slash", " ": "spc"]
+        let shifted: [Character: String] = [
+            "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+            "_": "minus", "+": "equal", "{": "bracket_left", "}": "bracket_right", "|": "backslash",
+            ":": "semicolon", "\"": "apostrophe", "~": "grave_accent", "<": "comma", ">": "dot", "?": "slash"]
         for c in text {
-            guard c.isASCII, c.isLetter || c.isNumber else { throw QMPError.qemu("can't type \"\(c)\"") }
-            var keys: [[String: String]] = [["type": "qcode", "data": String(c).lowercased()]]
-            if c.isUppercase { keys.insert(["type": "qcode", "data": "shift"], at: 0) }
+            let key: String, shift: Bool
+            if c.isASCII, c.isLetter || c.isNumber { (key, shift) = (String(c).lowercased(), c.isUppercase) }
+            else if let k = plain[c] { (key, shift) = (k, false) }
+            else if let k = shifted[c] { (key, shift) = (k, true) }
+            else { throw QMPError.qemu("can't type a character in the password") }
+            var keys: [[String: String]] = [["type": "qcode", "data": key]]
+            if shift { keys.insert(["type": "qcode", "data": "shift"], at: 0) }
             try execute("send-key", arguments: ["keys": keys])
             Thread.sleep(forTimeInterval: 0.05)
         }

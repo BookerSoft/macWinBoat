@@ -133,6 +133,16 @@ struct SetupView: View {
                 }
             }
             if !model.alreadyInstalled {
+                Toggle(isOn: $model.usesMacPassword) {
+                    VStack(alignment: .leading) {
+                        Text("Use my Mac password for Windows")
+                        Text("Windows' account (boat) gets the same password as your Mac account, so you can always sign in. It is kept in your Keychain.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                if model.usesMacPassword {
+                    SecureField("Mac password", text: $model.macPassword).frame(maxWidth: 260)
+                }
                 Toggle(isOn: $model.acceptsLicense) {
                     VStack(alignment: .leading) {
                         Text("I accept Microsoft's license terms for Windows")

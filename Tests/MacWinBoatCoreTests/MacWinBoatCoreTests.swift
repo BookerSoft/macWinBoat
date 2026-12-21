@@ -445,7 +445,9 @@ import Testing
 
     @Test func intelMacsRunAnIntelPC() {
         var config = QEMUConfig(platform: .intel, firmwareCode: "/fw/x.fd", firmwareVars: "/vm/v.fd",
-                                diskImage: "/vm/w.qcow2", tpmSocket: "/vm/tpm.sock")
+                                diskImage: "/vm/w.qcow2", installISO: "/w.iso", answerISO: "/a.iso", tpmSocket: "/vm/tpm.sock")
+        #expect(config.arguments.contains("ide-cd,drive=cd0,bus=ide.0,bootindex=1"))
+        #expect(config.arguments.contains("ide-cd,drive=cd1,bus=ide.1,bootindex=2"))
         let args = config.arguments.joined(separator: " ")
         #expect(args.contains("-machine q35 -accel hvf -cpu host"))
         #expect(args.contains("-device e1000e,netdev=net0,romfile=") && args.contains("-device VGA"))

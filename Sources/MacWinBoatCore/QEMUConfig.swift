@@ -111,9 +111,14 @@ public struct QEMUConfig: Sendable, Equatable {
         var usbStorageIndex = 0
         for iso in [installISO, answerISO].compactMap({ $0 }) {
             let id = "cd\(usbStorageIndex)"
+            // Arm's virt board has no SATA, so discs go on USB there. On a
+            // PC, emulated USB storage is far slower than q35's built-in SATA.
+            let device = platform == .appleSilicon
+                ? "usb-storage,drive=\(id),bus=xhci.0,bootindex=\(usbStorageIndex + 1)"
+                : "ide-cd,drive=\(id),bus=ide.\(usbStorageIndex),bootindex=\(usbStorageIndex + 1)"
             args += [
                 "-drive", "if=none,id=\(id),media=cdrom,readonly=on,file=\(iso)",
-                "-device", "usb-storage,drive=\(id),bus=xhci.0,bootindex=\(usbStorageIndex + 1)",
+                "-device", device,
             ]
             usbStorageIndex += 1
         }

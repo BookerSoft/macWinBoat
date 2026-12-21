@@ -122,6 +122,15 @@ public struct AppSession: Sendable {
     }
 
     /// Nil if Windows didn't answer in time; FreeRDP is stopped then.
+    static func freeRDPConfig() throws -> URL {
+        let home = Paths.appSupport.appendingPathComponent("freerdp-config", isDirectory: true)
+        let folder = home.appendingPathComponent("freerdp", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{ "SDL_KeyModMask": ["KMOD_NONE"] }"#.utf8)
+            .write(to: folder.appendingPathComponent("sdl-freerdp.json"), options: .atomic)
+        return home
+    }
+
     private func start(_ rdp: RDPFile, password: String, client: String, shared: SharedFolder?, drive: String?, timeout: TimeInterval) throws -> Int32? {
         try FileManager.default.createDirectory(at: shareDirectory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -142,6 +151,10 @@ public struct AppSession: Sendable {
         // FreeRDP puts its FIFO here.
         var environment = ProcessInfo.processInfo.environment
         environment["XDG_RUNTIME_DIR"] = runtimeDirectory.path
+        // FreeRDP's own settings, apart from any FreeRDP the user has. They
+        // turn off its hotkeys: they default to Right Shift plus a letter, so
+        // typing a capital D with Right Shift disconnected (M minimized).
+        if let config = try? Self.freeRDPConfig() { environment["XDG_CONFIG_HOME"] = config.path }
         // The client is copied into its own bundle, away from the app's
         // libraries, and FreeRDP loads its sound and other plug-ins by name.
         // Only as a fallback: before the system's own, it would replace macOS

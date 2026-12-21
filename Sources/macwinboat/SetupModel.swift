@@ -255,6 +255,10 @@ final class SetupModel: ObservableObject {
                     try await Task.sleep(for: .seconds(4))
                 }
                 screen = nil
+                // QEMU quit before Windows was on the disk: say why, don't go on.
+                if vm.isInstalling, !vm.hasWindows {
+                    throw VM.VMError.failed("The installer stopped before Windows was installed. Choose Start Over to try again. From qemu.log:\n\(vm.logTail())")
+                }
                 step = "Starting Windows and adding its apps to your Mac…"
                 launcherCount = try await Task.detached { () -> Int in
                     let count = try syncApps().written.count

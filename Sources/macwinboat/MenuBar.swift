@@ -119,6 +119,8 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Actions
 
     @objc private func startWindows() {
+        // An unfinished installation continues in setup, with its disc.
+        if VM().isInstalling { setup.show(); return }
         work("Windows could not start") { try VM().startInstalled() }
     }
 

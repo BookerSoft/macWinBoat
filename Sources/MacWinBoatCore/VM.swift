@@ -41,6 +41,17 @@ public struct VM: Sendable {
 
     public var exists: Bool { FileManager.default.fileExists(atPath: diskImage.path) }
 
+    /// Whether Windows has been copied onto the disk yet (an empty disk is under 1 MB).
+    public var hasWindows: Bool {
+        ((try? FileManager.default.attributesOfItem(atPath: diskImage.path))?[.size] as? UInt64 ?? 0) > 1_000_000_000
+    }
+
+    /// The last lines QEMU and macWinBoat wrote to qemu.log.
+    public func logTail(_ lines: Int = 8) -> String {
+        let text = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").suffix(lines).joined(separator: "\n")
+    }
+
     public func loadCredentials() throws -> Credentials {
         guard let data = try? Data(contentsOf: credentialsFile) else {
             throw VMError.missing(credentialsFile.path)
@@ -217,13 +228,11 @@ public struct VM: Sendable {
                             "--terminate", "--daemon"])
         }
         let config = qemuConfig(installISO: installISO, firmwareCode: firmwareCode, headless: headless)
-        if headless {
-            try run(config.qemuBinary, config.arguments + ["-D", logFile.path])
-        } else {
-            // Its error messages go to the log as they are written (stderr).
-            note("QEMU starting: \(config.shellCommand.replacingOccurrences(of: " \\\n", with: " "))")
-            try spawnDetached(config.qemuBinary, config.arguments)
-        }
+        // Started by macWinBoat rather than -daemonize, so QEMU's error
+        // messages keep going to the log (stderr) and its end is recorded.
+        let arguments = config.arguments.filter { $0 != "-daemonize" }
+        note("QEMU starting: \(([config.qemuBinary] + arguments).map(shellQuote).joined(separator: " "))")
+        try spawnDetached(config.qemuBinary, arguments)
         if config.fileSharing != nil { try Data().write(to: fileSharingMarker) }
         try checkAccelerated()
     }

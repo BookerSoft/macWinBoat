@@ -111,7 +111,8 @@ public struct VM: Sendable {
         }
     }
 
-    /// How much of a screenshot is not near-black, from 0 to 1.
+    /// How much of a screenshot is not near-black, from 0 to 1. The disc's
+    /// "Press any key" prompt is white text on black: well under 0.3.
     static func brightShare(of png: URL) -> Double {
         guard let source = CGImageSourceCreateWithURL(png as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return 0 }
@@ -122,7 +123,8 @@ public struct VM: Sendable {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         var bright = 0
-        for i in stride(from: 0, to: pixels.count, by: 4) where Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) > 120 {
+        // Setup's background is dark purple, so count anything not near-black.
+        for i in stride(from: 0, to: pixels.count, by: 4) where Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) > 60 {
             bright += 1
         }
         return Double(bright) / Double(w * h)
@@ -211,7 +213,11 @@ public struct VM: Sendable {
                             "--terminate", "--daemon"])
         }
         let config = qemuConfig(installISO: installISO, firmwareCode: firmwareCode, headless: headless)
-        try run(config.qemuBinary, config.arguments + ["-D", logFile.path])
+        if headless {
+            try run(config.qemuBinary, config.arguments + ["-D", logFile.path])
+        } else {
+            try spawnDetached(config.qemuBinary, config.arguments + ["-D", logFile.path])
+        }
         if config.fileSharing != nil { try Data().write(to: fileSharingMarker) }
         try checkAccelerated()
     }
@@ -238,9 +244,41 @@ public struct VM: Sendable {
     public func stop(force: Bool = false) throws {
         guard let pid = livePid(from: qemuPidFile, of: qemuBinary) else { return }
         if force {
-            kill(pid, SIGTERM)
+            // QEMU with a window ignores SIGTERM; asking it to quit works for both.
+            if (try? qmp().execute("quit")) == nil { kill(pid, SIGTERM) }
         } else {
             try QMPClient(socketPath: qmpSocket.path).execute("system_powerdown")
+        }
+    }
+
+    /// Starts a program in its own session, so it outlives macWinBoat, and
+    /// collects it when it ends (otherwise it would linger and still look running).
+    func spawnDetached(_ tool: String, _ args: [String]) throws {
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 2, logFile.path, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        var argv: [UnsafeMutablePointer<CChar>?] = ([tool] + args).map { strdup($0) }
+        argv.append(nil)
+        defer { for argument in argv { free(argument) } }
+        var pid: pid_t = 0
+        let result = posix_spawn(&pid, tool, &actions, &attributes, argv, environ)
+        guard result == 0 else { throw VMError.failed("\(URL(fileURLWithPath: tool).lastPathComponent) failed to start: \(String(cString: strerror(result)))") }
+        let child = pid
+        Thread.detachNewThread { waitpid(child, nil, 0) }
+        // Wait for its pid file, as -daemonize would.
+        for _ in 0..<40 where livePid(from: qemuPidFile, of: tool) == nil {
+            if kill(child, 0) != 0 {
+                let log = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+                throw VMError.failed("QEMU stopped at once: \(log.suffix(500))")
+            }
+            Thread.sleep(forTimeInterval: 0.25)
         }
     }
 

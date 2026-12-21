@@ -226,7 +226,8 @@ final class SetupModel: ObservableObject {
                         }
                         try Data().write(to: vm.installMarker)
                         try settings.save()
-                        try vm.startInstaller(iso: windows.url.path)
+                        // In a window, so the install can be watched (and helped).
+                        try vm.startInstaller(iso: windows.url.path, headless: false)
                     } else {
                         try settings.save()
                     }
@@ -249,7 +250,7 @@ final class SetupModel: ObservableObject {
             do {
                 // The installer powers Windows off when it is done.
                 while vm.isInstalling, vm.isRunning {
-                    step = "Windows is installing itself. It restarts a few times; you don't need to do anything."
+                    step = "Windows is installing itself in its own window. It restarts a few times; you don't need to do anything. Closing that window stops the installation."
                     screen = await Task.detached { Self.screenshot(of: vm) }.value ?? screen
                     try await Task.sleep(for: .seconds(4))
                 }

@@ -32,7 +32,10 @@ import Testing
         #expect(base.arguments.contains("none"))
         var withDisplay = base
         withDisplay.headless = false
-        #expect(!withDisplay.arguments.contains("-display"))
+        withDisplay.pidFile = "/vm/qemu.pid"
+        // A window, and no -daemonize, which would crash QEMU's window.
+        #expect(withDisplay.arguments.joined(separator: " ").contains("-display cocoa"))
+        #expect(!withDisplay.arguments.contains("-daemonize") && withDisplay.arguments.contains("-pidfile"))
     }
 
     @Test func quotesPathsWithSpaces() {

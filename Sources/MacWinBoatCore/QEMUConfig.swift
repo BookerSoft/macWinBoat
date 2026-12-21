@@ -131,9 +131,14 @@ public struct QEMUConfig: Sendable, Equatable {
         }
         if headless {
             args += ["-display", "none", "-monitor", "none", "-serial", "none"]
+        } else {
+            // A Mac window showing the VM's screen, with keyboard and mouse.
+            args += ["-display", "cocoa,zoom-to-fit=on", "-monitor", "none", "-serial", "none"]
         }
         if let pidFile {
-            args += ["-pidfile", pidFile, "-daemonize"]
+            // A window can't survive -daemonize (QEMU forks after starting
+            // AppKit and crashes), so VM.start detaches that QEMU itself.
+            args += ["-pidfile", pidFile] + (headless ? ["-daemonize"] : [])
         }
         return args
     }

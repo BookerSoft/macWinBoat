@@ -44,7 +44,11 @@ assemble() { # app name, kinds...
     codesign --force --sign - "$app/Contents/Frameworks/libDockBridge.dylib"
     codesign --force --sign - "$app"
     codesign --verify --deep --strict "$app"
-    echo "Built $app ($(du -sh "$app" | cut -f1))"
+    # A zip to copy to other Macs: copying the app while it is being rebuilt,
+    # or with a tool that drops links, leaves it broken.
+    rm -f "dist/$name.zip"
+    ditto -c -k --keepParent "$app" "dist/$name.zip.tmp" && mv "dist/$name.zip.tmp" "dist/$name.zip"
+    echo "Built $app ($(du -sh "$app" | cut -f1)) and dist/$name.zip ($(du -sh "dist/$name.zip" | cut -f1))"
 }
 
 case $WHAT in

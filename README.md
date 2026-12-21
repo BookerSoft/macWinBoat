@@ -41,12 +41,14 @@ Windows. If Windows is already installed, setup keeps it.
 ## A self-contained app
 
 ```bash
-scripts/build-app.sh          # for both kinds of Mac, about 480 MB
-scripts/build-app.sh arm      # Apple silicon only
-scripts/build-app.sh intel    # Intel only
+scripts/build-app.sh             # two apps, one for each kind of Mac
+scripts/build-app.sh arm         # Apple silicon only
+scripts/build-app.sh intel       # Intel only
+scripts/build-app.sh universal   # one app for both, about 480 MB
 ```
 
-This makes `dist/macWinBoat.app` for macOS 14 Sonoma or newer, with its own
+This makes `dist/macWinBoat-AppleSilicon.app` (about 300 MB) and
+`dist/macWinBoat-Intel.app` (about 190 MB) for macOS 14 Sonoma or newer, each with its own
 copies of QEMU, swtpm, FreeRDP and Samba and every library they load, so it
 runs on Macs without Homebrew. The script downloads Homebrew's prebuilt
 packages for Sonoma (the last ones Homebrew made for Intel Macs) into

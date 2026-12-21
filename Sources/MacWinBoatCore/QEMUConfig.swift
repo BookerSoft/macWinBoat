@@ -104,7 +104,8 @@ public struct QEMUConfig: Sendable, Equatable {
             args += ["-device", "virtio-net-pci,netdev=net0", "-device", "ramfb"]
         } else {
             // Intel Windows has drivers for this network card and screen built in.
-            args += ["-device", "e1000e,netdev=net0", "-device", "VGA"]
+            // No network-boot ROM: it only delays reaching the Windows disc.
+            args += ["-device", "e1000e,netdev=net0,romfile=", "-device", "VGA"]
         }
 
         var usbStorageIndex = 0
@@ -149,7 +150,7 @@ public struct QEMUConfig: Sendable, Equatable {
     }
 }
 
-func shellQuote(_ s: String) -> String {
+public func shellQuote(_ s: String) -> String {
     let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_./=:,@+%"))
     if !s.isEmpty, s.unicodeScalars.allSatisfy(safe.contains) { return s }
     return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"

@@ -12,6 +12,7 @@ commands:
                               folder, hidden items, Library and Applications are left out
   create --drivers PATH [--user NAME] [--edition pro|ltsc-eval] [--key PRODUCT-KEY]
                               Create the VM disk and answer ISO. PATH is a mounted virtio-win ISO
+  diagnose                    Print what helps find out why Windows doesn't start
   inspect-disc ISO            Show which Windows setup would install from a disc
   answer-iso --drivers PATH [--edition pro|ltsc-eval] [--key PRODUCT-KEY]
                               Rebuild the answer ISO for an existing VM (e.g. to change edition)
@@ -113,7 +114,10 @@ func syncApps() throws -> (written: [String], removed: [String]) {
 // An app that carries its own QEMU, FreeRDP and Samba lets its copies use them.
 Tools.registerOwn()
 
-if Bundle.main.object(forInfoDictionaryKey: Launchers.menuBarKey) != nil { MenuBar.run() }
+// The menu bar app also takes commands from Terminal, e.g.
+// macWinBoat.app/Contents/MacOS/macWinBoat status
+let terminalCommand = CommandLine.arguments.dropFirst().first.map { !$0.hasPrefix("-") } ?? false
+if Bundle.main.object(forInfoDictionaryKey: Launchers.menuBarKey) != nil, !terminalCommand { MenuBar.run() }
 
 // Inside a launcher app: open the Windows program through the helper, then stay
 // in the Dock as that program's icon.
@@ -304,6 +308,36 @@ case "dock-app":
 
 case "menu-bar", "setup":
     do { print("Started \(try installMenuBar(arguments: command == "setup" ? ["--setup"] : []).path)") } catch { fail("\(error)") }
+
+case "diagnose":
+    // Everything that helps find out why Windows doesn't start, for a bug report.
+    let vm = VM()
+    func sh(_ c: String) -> String {
+        let p = Process(); let o = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", c]; p.standardOutput = o; p.standardError = o
+        try? p.run(); p.waitUntilExit()
+        return String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    print("Mac: \(sh("sw_vers -productVersion")) \(sh("sysctl -n hw.model")) \(sh("sysctl -n machdep.cpu.brand_string"))")
+    print("Kind: \(Platform.host.rawValue), hypervisor: \(Platform.host.hasHypervisor)")
+    print("QEMU: \(Tools.qemu)")
+    print("VM folder: \(vm.directory.path)")
+    print("Files: \(sh("ls -la " + shellQuote(vm.directory.path)))")
+    let pid = (try? String(contentsOf: vm.qemuPidFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "none"
+    print("QEMU pid \(pid): \(sh("ps -o pid=,%cpu=,etime=,state= -p \(pid)"))")
+    print("QEMU command: \(sh("ps -o command= -p \(pid)"))")
+    print("Installing: \(vm.isInstalling), running: \(vm.isRunning)")
+    do {
+        let qmp = try vm.qmp()
+        print("Status: \(String(describing: try qmp.execute("query-status")))")
+        for info in ["info registers", "info pic", "info mtree -f"] {
+            let out = (try? qmp.execute("human-monitor-command", arguments: ["command-line": info])) as? String ?? "?"
+            print("\(info):\n\(out.split(separator: "\n").prefix(info == "info registers" ? 12 : 30).joined(separator: "\n"))")
+        }
+        let shot = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/macwinboat-screen.png")
+        try qmp.screenshot(to: shot.path)
+        print("Screen saved to \(shot.path)")
+    } catch { print("QEMU control: \(error)") }
 
 case "inspect-disc":
     guard let path = rest.first else { fail("usage: macwinboat inspect-disc WINDOWS.iso") }

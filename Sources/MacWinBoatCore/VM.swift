@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 
 /// The Windows VM on disk: creates it, starts and stops QEMU and swtpm.
 public struct VM: Sendable {
@@ -95,13 +97,35 @@ public struct VM: Sendable {
     public func startInstaller(iso: String, headless: Bool = true) throws {
         try start(installISO: iso, firmwareCode: Self.firmwareCode, headless: headless)
         // The disc waits a few seconds for "Press any key to boot from CD or
-        // DVD". Keep this window short: later, Setup's focused button is
-        // Cancel, and an Enter there would abort the install.
+        // DVD", and an Intel PC gets there later than an Arm one. An arrow key
+        // answers it and, unlike Enter, can't press Setup's Cancel button.
+        // Stop once Setup's colourful screen shows, or after 90 seconds.
         let qmp = try qmp()
-        for _ in 0..<10 {
-            try? qmp.sendKey("ret")
+        let shot = FileManager.default.temporaryDirectory.appendingPathComponent("macwinboat-boot-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: shot) }
+        for second in 0..<90 {
+            try? qmp.sendKey("down")
             Thread.sleep(forTimeInterval: 1)
+            if second >= 5, second % 3 == 0, (try? qmp.screenshot(to: shot.path)) != nil,
+               Self.brightShare(of: shot) > 0.3 { return }
         }
+    }
+
+    /// How much of a screenshot is not near-black, from 0 to 1.
+    static func brightShare(of png: URL) -> Double {
+        guard let source = CGImageSourceCreateWithURL(png as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return 0 }
+        let (w, h) = (64, 48)
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        guard let context = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var bright = 0
+        for i in stride(from: 0, to: pixels.count, by: 4) where Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) > 120 {
+            bright += 1
+        }
+        return Double(bright) / Double(w * h)
     }
 
     /// Answer ISO: autounattend.xml, a marker file, and the virtio drivers.

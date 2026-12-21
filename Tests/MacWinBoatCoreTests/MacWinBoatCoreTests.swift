@@ -437,7 +437,7 @@ import Testing
                                 diskImage: "/vm/w.qcow2", tpmSocket: "/vm/tpm.sock")
         let args = config.arguments.joined(separator: " ")
         #expect(args.contains("-machine q35 -accel hvf -cpu host"))
-        #expect(args.contains("-device e1000e,netdev=net0") && args.contains("-device VGA"))
+        #expect(args.contains("-device e1000e,netdev=net0,romfile=") && args.contains("-device VGA"))
         #expect(args.contains("tpm-tis,tpmdev=tpm0") && !args.contains("ramfb") && !args.contains("virtio-net"))
         config.platform = .appleSilicon
         #expect(config.arguments.joined(separator: " ").contains("-machine virt,highmem=on"))
@@ -489,3 +489,4 @@ import Testing
         #expect(DockBridge.key(forProgram: app.program, appID: nil) == #"c:\windows\explorer.exe"#)
     }
 }
+

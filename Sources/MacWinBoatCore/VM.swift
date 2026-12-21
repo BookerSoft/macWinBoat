@@ -220,7 +220,9 @@ public struct VM: Sendable {
         if headless {
             try run(config.qemuBinary, config.arguments + ["-D", logFile.path])
         } else {
-            try spawnDetached(config.qemuBinary, config.arguments + ["-D", logFile.path])
+            // Its error messages go to the log as they are written (stderr).
+            note("QEMU starting: \(config.shellCommand.replacingOccurrences(of: " \\\n", with: " "))")
+            try spawnDetached(config.qemuBinary, config.arguments)
         }
         if config.fileSharing != nil { try Data().write(to: fileSharingMarker) }
         try checkAccelerated()
@@ -275,7 +277,14 @@ public struct VM: Sendable {
         let result = posix_spawn(&pid, tool, &actions, &attributes, argv, environ)
         guard result == 0 else { throw VMError.failed("\(URL(fileURLWithPath: tool).lastPathComponent) failed to start: \(String(cString: strerror(result)))") }
         let child = pid
-        Thread.detachNewThread { waitpid(child, nil, 0) }
+        Thread.detachNewThread { [self] in
+            // Say in the log how QEMU ended: a crash leaves no message of its own.
+            var status: Int32 = 0
+            guard waitpid(child, &status, 0) == child else { return }
+            let signal = status & 0x7f, code = (status >> 8) & 0xff
+            note(signal == 0 ? "QEMU exited with status \(code)"
+                 : "QEMU was killed by signal \(signal) (\(String(cString: strsignal(signal))))\(signal == SIGKILL ? "; macOS may have stopped it, see Console" : "")")
+        }
         // Wait for its pid file, as -daemonize would.
         for _ in 0..<40 where livePid(from: qemuPidFile, of: tool) == nil {
             if kill(child, 0) != 0 {
@@ -283,6 +292,16 @@ public struct VM: Sendable {
                 throw VMError.failed("QEMU stopped at once: \(log.suffix(500))")
             }
             Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+
+    /// Adds a dated line to qemu.log.
+    func note(_ line: String) {
+        let text = "[\(ISO8601DateFormatter().string(from: Date()))] macWinBoat: \(line)\n"
+        if let handle = FileHandle(forWritingAtPath: logFile.path) {
+            handle.seekToEndOfFile(); handle.write(Data(text.utf8)); try? handle.close()
+        } else {
+            try? Data(text.utf8).write(to: logFile)
         }
     }
 

@@ -340,6 +340,15 @@ case "diagnose":
         try qmp.screenshot(to: shot.path)
         print("Screen saved to \(shot.path)")
     } catch { print("QEMU control: \(error)") }
+    // When QEMU has stopped: what it said, and macOS's report if it crashed.
+    print("qemu.log (end):\n\(sh("tail -n 40 " + shellQuote(vm.logFile.path)))")
+    let reports = sh("ls -t ~/Library/Logs/DiagnosticReports/qemu-system-* /Library/Logs/DiagnosticReports/qemu-system-* 2>/dev/null | head -1")
+    if reports.isEmpty {
+        print("No QEMU crash report from macOS")
+    } else {
+        print("Newest QEMU crash report: \(reports)")
+        print(sh("head -c 3000 " + shellQuote(reports)))
+    }
 
 case "inspect-disc":
     guard let path = rest.first else { fail("usage: macwinboat inspect-disc WINDOWS.iso") }

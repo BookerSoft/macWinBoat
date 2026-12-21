@@ -82,6 +82,10 @@ public struct Unattend: Sendable {
             #"reg add "\#(allowList)" /v fDisabledAllowList /t REG_DWORD /d 1 /f"#,
             #"reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services" /v fAllowUnlistedRemotePrograms /t REG_DWORD /d 1 /f"#,
             "net accounts /maxpwage:unlimited",
+            // UAC prompts on the normal desktop, so they show up as a window
+            // on the Mac. On the secure desktop, which a RemoteApp session
+            // can't show, they hid or broke the app windows.
+            #"reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v PromptOnSecureDesktop /t REG_DWORD /d 0 /f"#,
             // AutoLogon is only for this first logon. Left on, every boot logs
             // in at the console and each RemoteApp connection has to evict it.
             #"reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon" /v AutoAdminLogon /t REG_SZ /d 0 /f"#,

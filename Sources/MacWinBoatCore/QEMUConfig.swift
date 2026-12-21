@@ -71,6 +71,19 @@ public struct QEMUConfig: Sendable, Equatable {
         self.fileSharing = fileSharing
     }
 
+    /// The Mac's own processor under the hypervisor. On Intel, two features
+    /// are hidden from Windows: RDTSCP, which the Mac's hypervisor can't pass
+    /// through and which crashes Windows (blue screens while starting), and
+    /// VMX, so Windows doesn't try to run its own hypervisor inside the VM.
+    var cpuModel: String {
+        switch (platform, accelerator == "hvf") {
+        case (.appleSilicon, true): "host"
+        case (.appleSilicon, false): "max"
+        case (.intel, true): "host,-rdtscp,-vmx"
+        case (.intel, false): "Skylake-Client-v4,-rdtscp,-vmx"
+        }
+    }
+
     /// The arguments after the QEMU binary.
     public var arguments: [String] {
         var args: [String] = [
@@ -78,7 +91,7 @@ public struct QEMUConfig: Sendable, Equatable {
             // virt is QEMU's Arm board; q35 a modern Intel PC.
             "-machine", platform == .appleSilicon ? "virt,highmem=on" : "q35",
             "-accel", accelerator,
-            "-cpu", accelerator == "hvf" ? "host" : (platform == .appleSilicon ? "max" : "Skylake-Client-v4"),
+            "-cpu", cpuModel,
             "-smp", String(cpus),
             "-m", String(memoryMiB),
             // Windows reads the hardware clock as local time.

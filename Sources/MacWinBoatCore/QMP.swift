@@ -69,6 +69,17 @@ public final class QMPClient {
         try execute("send-key", arguments: ["keys": [["type": "qcode", "data": key]]])
     }
 
+    /// Types letters and digits as on a US keyboard, holding Shift for capitals.
+    public func type(_ text: String) throws {
+        for c in text {
+            guard c.isASCII, c.isLetter || c.isNumber else { throw QMPError.qemu("can't type \"\(c)\"") }
+            var keys: [[String: String]] = [["type": "qcode", "data": String(c).lowercased()]]
+            if c.isUppercase { keys.insert(["type": "qcode", "data": "shift"], at: 0) }
+            try execute("send-key", arguments: ["keys": keys])
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+    }
+
     public func screenshot(to path: String) throws {
         try execute("screendump", arguments: ["filename": path, "format": "png"])
     }

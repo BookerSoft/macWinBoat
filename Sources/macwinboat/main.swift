@@ -310,6 +310,18 @@ case "dock-app":
 case "menu-bar", "setup":
     do { print("Started \(try installMenuBar(arguments: command == "setup" ? ["--setup"] : []).path)") } catch { fail("\(error)") }
 
+case "sign-in":
+    // Types the saved password at Windows' login screen (in the VM window).
+    let vm = VM()
+    do {
+        let qmp = try vm.qmp()
+        try qmp.sendKey("ret")          // wake the lock screen
+        Thread.sleep(forTimeInterval: 2)
+        try qmp.type(try vm.loadCredentials().password)
+        try qmp.sendKey("ret")
+        print("Typed the password for \(try vm.loadCredentials().username) and pressed Return.")
+    } catch { fail("\(error)") }
+
 case "diagnose":
     // Everything that helps find out why Windows doesn't start, for a bug report.
     let vm = VM()

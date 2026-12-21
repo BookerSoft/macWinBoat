@@ -10,6 +10,8 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var updatingApps = false
     private var stopAsked: Date?
     private let setup = SetupWindow()
+    /// Gives Windows' memory back to the Mac when it runs short.
+    private var balloon: DispatchSourceMemoryPressure?
 
     static func run() -> Never {
         let app = NSApplication.shared
@@ -21,6 +23,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        balloon = Balloon.follow()
         menu.delegate = self
         menu.autoenablesItems = false
         item.menu = menu

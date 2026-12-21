@@ -50,7 +50,11 @@ public enum Platform: String, Sendable, CaseIterable {
     public static func vmSize(memoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory,
                               processors: Int = ProcessInfo.processInfo.activeProcessorCount) -> (cpus: Int, memoryMiB: Int) {
         let half = Int(memoryBytes / 2 / 1_048_576)
-        return (cpus: max(2, min(4, processors - 1)), memoryMiB: max(4096, min(8192, half)))
+        let cpus = max(2, min(4, processors - 1))
+        // With the balloon, Windows starts at its most and gives memory back
+        // when the Mac needs it (see Balloon).
+        if Balloon.isUsed(on: host) { return (cpus, Balloon.maximumMiB) }
+        return (cpus: cpus, memoryMiB: max(4096, min(8192, half)))
     }
 
     /// Whether the Mac can run virtual machines at full speed.

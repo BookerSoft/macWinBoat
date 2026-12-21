@@ -452,6 +452,10 @@ import Testing
         #expect(args.contains("-machine q35 -accel hvf -cpu host"))
         #expect(args.contains("-device e1000e,netdev=net0,romfile=") && args.contains("-device VGA"))
         #expect(args.contains("tpm-tis,tpmdev=tpm0") && !args.contains("ramfb") && !args.contains("virtio-net"))
+        config.balloon = true
+        #expect(config.arguments.contains("virtio-balloon-pci,id=balloon0"))
+        #expect(Balloon.target(for: .critical) == 3584 && Balloon.target(for: .normal) == 6656)
+        #expect(Balloon.isUsed(on: .intel) && !Balloon.isUsed(on: .appleSilicon))
         config.platform = .appleSilicon
         #expect(config.arguments.joined(separator: " ").contains("-machine virt,highmem=on"))
         let xml = Unattend(username: "boat", password: "x", platform: .intel).xml

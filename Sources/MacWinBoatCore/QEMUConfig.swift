@@ -30,6 +30,8 @@ public struct QEMUConfig: Sendable, Equatable {
     public var pidFile: String?
     /// Extra option for the user network, see `FileSharing.forwarding`.
     public var fileSharing: String?
+    /// Adds a memory balloon, so Windows can hand memory back (see Balloon).
+    public var balloon = false
 
     public init(
         qemuBinary: String = "qemu-system-aarch64",
@@ -98,6 +100,9 @@ public struct QEMUConfig: Sendable, Equatable {
                 + "hostfwd=tcp:127.0.0.1:\(agentHostPort)-:7148"
                 + (fileSharing.map { "," + $0 } ?? ""),
         ]
+        if balloon {
+            args += ["-device", "virtio-balloon-pci,id=balloon0"]
+        }
         if platform == .appleSilicon {
             // e1000-class NICs have no in-box Arm driver; virtio-net needs the
             // virtio-win driver, which the unattended install adds at first logon.

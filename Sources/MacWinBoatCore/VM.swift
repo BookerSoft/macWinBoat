@@ -156,7 +156,7 @@ public struct VM: Sendable {
     }
 
     public func qemuConfig(installISO: String?, firmwareCode: String, headless: Bool = true) -> QEMUConfig {
-        QEMUConfig(
+        var config = QEMUConfig(
             qemuBinary: qemuBinary,
             platform: .host,
             firmwareCode: firmwareCode,
@@ -172,6 +172,8 @@ public struct VM: Sendable {
             pidFile: qemuPidFile.path,
             fileSharing: FileSharing().forwarding
         )
+        config.balloon = Balloon.isUsed()
+        return config
     }
 
     /// Exists if the running QEMU can pass Windows' file requests to Samba.

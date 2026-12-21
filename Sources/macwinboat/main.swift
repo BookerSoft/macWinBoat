@@ -195,7 +195,7 @@ case "share-folder":
 case "qemu-args":
     let o = parseOptions(rest, flags: ["display"])
     let dir = Paths.vmDirectory
-    let config = QEMUConfig(
+    var config = QEMUConfig(
         qemuBinary: Tools.qemu,
         platform: .host,
         accelerator: o["accel"] ?? "hvf",
@@ -210,6 +210,7 @@ case "qemu-args":
         headless: o["display"] == nil,
         fileSharing: FileSharing().forwarding
     )
+    config.balloon = Balloon.isUsed()
     print(config.shellCommand)
 
 case "rdp-file", "freerdp-args":

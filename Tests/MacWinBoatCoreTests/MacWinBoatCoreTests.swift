@@ -449,7 +449,7 @@ import Testing
         #expect(config.arguments.contains("ide-cd,drive=cd0,bus=ide.0,bootindex=1"))
         #expect(config.arguments.contains("ide-cd,drive=cd1,bus=ide.1,bootindex=2"))
         let args = config.arguments.joined(separator: " ")
-        #expect(args.contains("-machine q35 -accel hvf -cpu host,-rdtscp,-vmx"))
+        #expect(args.contains("-machine q35 -accel hvf -cpu Skylake-Client-v4,-rdtscp,-vmx"))
         #expect(args.contains("-device e1000e,netdev=net0,romfile=") && args.contains("-device VGA"))
         #expect(args.contains("tpm-tis,tpmdev=tpm0") && !args.contains("ramfb") && !args.contains("virtio-net"))
         config.balloon = true

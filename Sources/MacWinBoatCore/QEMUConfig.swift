@@ -71,16 +71,18 @@ public struct QEMUConfig: Sendable, Equatable {
         self.fileSharing = fileSharing
     }
 
-    /// The Mac's own processor under the hypervisor. On Intel, two features
-    /// are hidden from Windows: RDTSCP, which the Mac's hypervisor can't pass
-    /// through and which crashes Windows (blue screens while starting), and
-    /// VMX, so Windows doesn't try to run its own hypervisor inside the VM.
+    /// The Mac's own processor under the hypervisor on Apple silicon. On Intel,
+    /// Windows blue-screens (IRQL_NOT_LESS_OR_EQUAL) with the Mac's processor
+    /// passed through (`host`) under the hypervisor, but runs with a named
+    /// model (utmapp/UTM#2368). Skylake-Client-v4 fits Intel Macs from 2015
+    /// on (the hypervisor drops what a Mac lacks), and hides RDTSCP, which the
+    /// hypervisor can't pass through, and VMX, so Windows doesn't try to run
+    /// its own hypervisor inside the VM.
     var cpuModel: String {
         switch (platform, accelerator == "hvf") {
         case (.appleSilicon, true): "host"
         case (.appleSilicon, false): "max"
-        case (.intel, true): "host,-rdtscp,-vmx"
-        case (.intel, false): "Skylake-Client-v4,-rdtscp,-vmx"
+        case (.intel, _): "Skylake-Client-v4,-rdtscp,-vmx"
         }
     }
 

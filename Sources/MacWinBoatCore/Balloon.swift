@@ -7,7 +7,8 @@ import Foundation
 /// Intel Macs use it for now.
 public enum Balloon {
     public static let maximumMiB = 6656   // 6.5 GB
-    public static let minimumMiB = 3584   // 3.5 GB
+    // Windows 11 needs 4 GB; less crashed it while starting.
+    public static let minimumMiB = 4096
 
     public static func isUsed(on platform: Platform = .host) -> Bool { platform == .intel }
 

@@ -454,7 +454,7 @@ import Testing
         #expect(args.contains("tpm-tis,tpmdev=tpm0") && !args.contains("ramfb") && !args.contains("virtio-net"))
         config.balloon = true
         #expect(config.arguments.contains("virtio-balloon-pci,id=balloon0"))
-        #expect(Balloon.target(for: .critical) == 3584 && Balloon.target(for: .normal) == 6656)
+        #expect(Balloon.target(for: .critical) == 4096 && Balloon.target(for: .normal) == 6656)
         #expect(Balloon.isUsed(on: .intel) && !Balloon.isUsed(on: .appleSilicon))
         config.platform = .appleSilicon
         #expect(config.arguments.joined(separator: " ").contains("-machine virt,highmem=on"))

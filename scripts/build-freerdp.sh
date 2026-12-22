@@ -13,6 +13,11 @@ tarball=$src/FreeRDP-$version.tar.gz
 [ -f "$tarball" ] || curl -sSfL -o "$tarball" "https://github.com/FreeRDP/FreeRDP/archive/refs/tags/$version.tar.gz"
 echo "$sha  $tarball" | shasum -a 256 -c --quiet
 rm -rf "$src/$kind" && mkdir -p "$src/$kind" && tar -xzf "$tarball" -C "$src/$kind" --strip-components 1
+# No hotkeys: they default to Right Shift plus a letter (D disconnects, M
+# minimizes), which fires while typing. macWinBoat's settings file turns them
+# off too, but a connection must never depend on finding it.
+sed -i '' 's/{ "KMOD_RSHIFT" }/{ "KMOD_NONE" }/g' "$src/$kind/client/SDL/SDL3/sdl_input.cpp"
+grep -q '{ "KMOD_RSHIFT" }' "$src/$kind/client/SDL/SDL3/sdl_input.cpp" && { echo "hotkey default not found"; exit 1; }
 # The bottles' CMake and pkg-config files still name Homebrew's placeholders.
 grep -rl --null --include='*.cmake' --include='*.pc' '@@HOMEBREW_' "$prefix/Cellar" 2>/dev/null |
   xargs -0 sed -i '' -e "s|@@HOMEBREW_PREFIX@@|$prefix|g" -e "s|@@HOMEBREW_CELLAR@@|$prefix/Cellar|g" 2>/dev/null || true
